@@ -25,7 +25,8 @@
     "https://productimages.hepsiburada.net/*",
     "https://*.akamaized.net/*",
     "https://m.media-amazon.com/*",
-    "https://cdn.shopify.com/*"
+    "https://cdn.shopify.com/*",
+    "https://shoplens-ext.netlify.app/*"
   ],
   "optional_host_permissions": [
     "https://*/*"

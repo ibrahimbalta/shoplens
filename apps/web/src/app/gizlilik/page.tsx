@@ -115,10 +115,18 @@ export default function PrivacyPolicyPage() {
 
           <section className="space-y-2">
             <h2 className="text-lg font-bold text-[#111318]">
-              4. İsteğe Bağlı Bulut API Bağlantısı
+              4. Lisans Doğrulama ve İsteğe Bağlı Bulut API
             </h2>
             <p>
-              <em>Ayarlar → Bulut API</em> bölümü yalnızca kullanıcının kendi yapılandırdığı API
+              Ücretli <strong>Pro</strong> veya <strong>Ekip</strong> lisansı satın alan
+              kullanıcılar eklenti ayarlarında lisans anahtarını etkinleştirdiğinde, yalnızca lisans
+              kodu ve tarayıcıya özel rastgele anonim bir cihaz kimliği (<code>deviceId</code>),
+              cihaz hakkı kontrolü amacıyla <code>shoplens-ext.netlify.app/api/license/*</code>{' '}
+              adresine gönderilir ve sonuç 7 gün boyunca yerelde önbelleğe alınır. Ürün başlıkları,
+              görselleri veya müşteri yorumları bu servise <strong>gönderilmez</strong>.
+            </p>
+            <p>
+              <em>Ayarlar → Bulut API</em> bölümü ise yalnızca kullanıcının kendi yapılandırdığı API
               adresi ve anahtarıyla çalışır; varsayılan olarak kapalıdır ve kullanıcı anahtar
               girmediği sürece hiçbir dış sunucuya istek gönderilmez.
             </p>

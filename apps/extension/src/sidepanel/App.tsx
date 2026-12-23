@@ -27,6 +27,8 @@ import {
   GitCompare,
   History,
   Image as ImageIcon,
+  KeyRound,
+  Lock,
   MessageSquareText,
   ScanSearch,
   Settings,
@@ -54,6 +56,23 @@ import {
   type VisionAuditResult,
 } from './byok-ai';
 import { downloadCsvFile, slugifyFilename } from './csv-export';
+import {
+  DAILY_USAGE_STORAGE_KEY,
+  FREE_DAILY_AUDIT_LIMIT,
+  LICENSE_STORAGE_KEY,
+  SHOPLENS_PRICING_URL,
+  activateLicense,
+  getEffectiveDailyCount,
+  getOrCreateDeviceId,
+  getPlanDisplayLabel,
+  getTodayKey,
+  hasProAccess,
+  isLicenseCacheStale,
+  saveStoredLicense,
+  verifyLicense,
+  type DailyAuditUsage,
+  type StoredLicenseState,
+} from './license';
 
 const MARKETPLACE_DISPLAY_LABELS: Record<MarketplaceType, string> = {
   TRENDYOL: 'Trendyol',
@@ -100,6 +119,21 @@ export function App() {
     null,
   );
   const [savedNotice, setSavedNotice] = useState(false);
+
+  // License & Free daily limit state
+  const [license, setLicense] = useState<StoredLicenseState | null>(null);
+  const [licenseCodeInput, setLicenseCodeInput] = useState('');
+  const [licenseBusy, setLicenseBusy] = useState(false);
+  const [licenseNotice, setLicenseNotice] = useState<{ ok: boolean; message: string } | null>(null);
+  const [dailyUsage, setDailyUsage] = useState<DailyAuditUsage>({
+    date: getTodayKey(),
+    count: 0,
+  });
+
+  const isPro = hasProAccess(license);
+  const planBadgeLabel = getPlanDisplayLabel(license);
+  const usedToday = getEffectiveDailyCount(dailyUsage);
+  const remainingFreeAudits = Math.max(0, FREE_DAILY_AUDIT_LIMIT - usedToday);
 
   // Single product audit state
   const [loading, setLoading] = useState(false);
@@ -180,6 +214,8 @@ export function App() {
           'auditHistory',
           'compareA',
           'compareB',
+          LICENSE_STORAGE_KEY,
+          DAILY_USAGE_STORAGE_KEY,
         ],
         (res) => {
           if (typeof res.apiUrl === 'string') setApiUrl(res.apiUrl);
@@ -201,10 +237,117 @@ export function App() {
           }
           if (res.compareA) setCompareA(res.compareA as CompareSnapshot);
           if (res.compareB) setCompareB(res.compareB as CompareSnapshot);
+          if (res[DAILY_USAGE_STORAGE_KEY]) {
+            const rawUsage = res[DAILY_USAGE_STORAGE_KEY] as DailyAuditUsage;
+            setDailyUsage({
+              date: getTodayKey(),
+              count: getEffectiveDailyCount(rawUsage),
+            });
+          }
+          if (res[LICENSE_STORAGE_KEY]) {
+            const stored = res[LICENSE_STORAGE_KEY] as StoredLicenseState;
+            setLicense(stored);
+            if (stored.code) setLicenseCodeInput(stored.code);
+            // Re-verify silently ONLY once every 7 days to keep Netlify credit usage near zero
+            if (isLicenseCacheStale(stored)) {
+              void (async () => {
+                const deviceId = await getOrCreateDeviceId();
+                const verified = await verifyLicense(stored, deviceId);
+                if (verified.ok) {
+                  setLicense(verified.license);
+                  await saveStoredLicense(verified.license);
+                } else if (verified.invalidated) {
+                  setLicense(null);
+                  await saveStoredLicense(null);
+                  setLicenseNotice({ ok: false, message: verified.error });
+                }
+              })();
+            }
+          }
         },
       );
     }
   }, []);
+
+  function recordFreeAuditUse() {
+    if (isPro) return;
+    const today = getTodayKey();
+    const next: DailyAuditUsage = {
+      date: today,
+      count: getEffectiveDailyCount(dailyUsage, today) + 1,
+    };
+    setDailyUsage(next);
+    if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+      chrome.storage.local.set({ [DAILY_USAGE_STORAGE_KEY]: next });
+    }
+  }
+
+  async function handleActivateLicense(e?: React.FormEvent) {
+    if (e) e.preventDefault();
+    setLicenseBusy(true);
+    setLicenseNotice(null);
+    try {
+      const deviceId = await getOrCreateDeviceId();
+      const res = await activateLicense(licenseCodeInput, deviceId);
+      if (res.ok) {
+        setLicense(res.license);
+        setLicenseCodeInput(res.license.code);
+        await saveStoredLicense(res.license);
+        setLicenseNotice({
+          ok: true,
+          message: `ShopLens ${res.license.plan === 'TEAM' ? 'Ekip' : 'Pro'} aktif! (${res.license.activeDevices}/${res.license.maxDevices} cihaz)`,
+        });
+        setError(null);
+      } else {
+        setLicenseNotice({ ok: false, message: res.error });
+      }
+    } finally {
+      setLicenseBusy(false);
+    }
+  }
+
+  async function handleVerifyLicenseNow() {
+    if (!license) return;
+    setLicenseBusy(true);
+    setLicenseNotice(null);
+    try {
+      const deviceId = await getOrCreateDeviceId();
+      const res = await verifyLicense(license, deviceId);
+      if (res.ok) {
+        setLicense(res.license);
+        await saveStoredLicense(res.license);
+        setLicenseNotice({
+          ok: true,
+          message: `Lisans doğrulandı (${res.license.activeDevices}/${res.license.maxDevices} cihaz).`,
+        });
+      } else if (res.invalidated) {
+        setLicense(null);
+        await saveStoredLicense(null);
+        setLicenseNotice({ ok: false, message: res.error });
+      } else {
+        setLicenseNotice({ ok: false, message: res.error });
+      }
+    } finally {
+      setLicenseBusy(false);
+    }
+  }
+
+  async function handleRemoveLicense() {
+    setLicense(null);
+    setLicenseCodeInput('');
+    await saveStoredLicense(null);
+    setLicenseNotice({
+      ok: true,
+      message: 'Lisans bu tarayıcıdan kaldırıldı. Ücretsiz moda geçildi.',
+    });
+  }
+
+  function requirePro(featureLabel: string): boolean {
+    if (isPro) return true;
+    setError(`${featureLabel} özelliği ShopLens Pro / Ekip paketinde aktiftir.`);
+    setTab('settings');
+    return false;
+  }
 
   function copyWithFeedback(text: string, key: string) {
     navigator.clipboard.writeText(text).catch(() => undefined);
@@ -275,8 +418,8 @@ export function App() {
     const computedSeo = generateSeoSalesPackage(payload.product);
     setSeoPkg(computedSeo);
 
-    // Mode 1: Bring Your Own AI Key (Google Gemini / OpenAI) directly from browser
-    if (aiMode === 'byok' && byokApiKey.trim()) {
+    // Mode 1: Bring Your Own AI Key (Google Gemini / OpenAI) directly from browser — Pro/Team only
+    if (isPro && aiMode === 'byok' && byokApiKey.trim()) {
       const localBaseline = runDeterministicAuditRules(payload.product);
       const aiRes = await runByokProductAudit(
         { provider: byokProvider, apiKey: byokApiKey, model: byokModel },
@@ -440,6 +583,14 @@ export function App() {
   }
 
   async function handleAuditPage() {
+    if (!isPro && remainingFreeAudits <= 0) {
+      setError(
+        `Ücretsiz günlük ${FREE_DAILY_AUDIT_LIMIT} ürün denetim hakkınız doldu. Sınırsız denetim için ShopLens Pro lisansınızı aktif edin.`,
+      );
+      setTab('settings');
+      return;
+    }
+
     setLoading(true);
     setError(null);
     setModeNote(null);
@@ -469,6 +620,7 @@ export function App() {
       }
 
       await runAuditOnPayload(extractRes.data, extractRes.extras);
+      recordFreeAuditUse();
     } catch {
       setError('Denetim sırasında beklenmedik bir hata oluştu.');
     } finally {
@@ -512,7 +664,7 @@ export function App() {
 
   async function generateFaqForLines(lines: string[]) {
     const localSummary = generateFaqParagraphFromQuestions(lines);
-    if (aiMode === 'byok' && byokApiKey.trim()) {
+    if (isPro && aiMode === 'byok' && byokApiKey.trim()) {
       const aiRes = await runByokReviewFaq(
         { provider: byokProvider, apiKey: byokApiKey, model: byokModel },
         lines,
@@ -569,6 +721,7 @@ export function App() {
   }
 
   async function handleScanStorePage() {
+    if (!requirePro('Toplu Mağaza Tarama')) return;
     setStoreScanning(true);
     setError(null);
     setStoreCards([]);
@@ -672,6 +825,7 @@ export function App() {
 
   async function handleCompareAiAdvice() {
     if (!compareA || !compareB) return;
+    if (!requirePro('AI Rakip Stratejisi')) return;
     if (aiMode !== 'byok' || !byokApiKey.trim()) {
       setTab('settings');
       setError('AI rakip stratejisi için Ayarlar sekmesinden Gemini veya OpenAI anahtarınızı kaydedin.');
@@ -724,6 +878,7 @@ export function App() {
 
   async function handleRunVisionAudit() {
     if (!extracted) return;
+    if (!requirePro('Vision AI Görsel Kontrolü')) return;
     if (aiMode !== 'byok' || !byokApiKey.trim()) {
       setTab('settings');
       setError('Görsel AI kontrolü için Ayarlar → Kendi AI sekmesinden Gemini veya OpenAI anahtarınızı kaydedin.');
@@ -749,6 +904,7 @@ export function App() {
   }
 
   function handleExportStoreCsv() {
+    if (!requirePro('Excel (CSV) Dışa Aktarma')) return;
     if (storeCards.length === 0) return;
     const slug = slugifyFilename(storeUrlInfo || 'magaza-tarama');
     downloadCsvFile(
@@ -767,6 +923,7 @@ export function App() {
   }
 
   function handleExportMarketCsv() {
+    if (!requirePro('Excel (CSV) Dışa Aktarma')) return;
     if (otherSellers.length === 0 && similarProducts.length === 0) return;
     const slug = slugifyFilename(extracted?.product.title || 'piyasa-fiyatlari');
     downloadCsvFile(
@@ -794,6 +951,7 @@ export function App() {
   }
 
   function handleExportCheckupCsv() {
+    if (!requirePro('Excel (CSV) Dışa Aktarma')) return;
     if (!extracted) return;
     const slug = slugifyFilename(extracted.product.title, 'urun-checkup');
     downloadCsvFile(
@@ -1000,7 +1158,19 @@ export function App() {
             <span className="rounded bg-emerald-400/20 px-1.5 py-0.5 font-mono text-[9px] text-emerald-200">
               v1.4
             </span>
-            {aiMode === 'byok' && byokApiKey.trim() && (
+            <button
+              type="button"
+              onClick={() => setTab('settings')}
+              className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-bold transition-colors ${
+                isPro
+                  ? 'bg-emerald-300 text-[#0B3B36]'
+                  : 'bg-white/15 text-emerald-100 hover:bg-white/25'
+              }`}
+              title="Lisans ve Paket Durumu"
+            >
+              {planBadgeLabel}
+            </button>
+            {isPro && aiMode === 'byok' && byokApiKey.trim() && (
               <span className="inline-flex items-center gap-0.5 rounded bg-amber-400/25 border border-amber-300/40 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-200">
                 <Sparkles className="h-2.5 w-2.5" />
                 AI
@@ -1518,7 +1688,107 @@ export function App() {
 
         {/* SETTINGS */}
         {tab === 'settings' && (
-          <form onSubmit={saveSettings} className="space-y-3">
+          <div className="space-y-3">
+            {/* LICENSE & PLAN CARD */}
+            <div className="rounded-xl border border-zinc-200 bg-white p-4 space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#0B3B36] text-emerald-300 shrink-0">
+                    <KeyRound className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-bold text-zinc-900">Lisans &amp; Paket</h2>
+                    <p className="text-[10px] text-zinc-500">
+                      {isPro
+                        ? `${license?.plan === 'TEAM' ? 'Ajans & Ekip' : 'ShopLens Pro'} • ${license?.activeDevices ?? 1}/${license?.maxDevices ?? 1} cihaz aktif`
+                        : `Ücretsiz Paket • Bugün ${usedToday}/${FREE_DAILY_AUDIT_LIMIT} denetim`}
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-bold ${
+                    isPro
+                      ? 'bg-emerald-100 text-emerald-900 border border-emerald-200'
+                      : 'bg-zinc-100 text-zinc-600 border border-zinc-200'
+                  }`}
+                >
+                  {planBadgeLabel}
+                </span>
+              </div>
+
+              {license && isPro ? (
+                <div className="space-y-2.5">
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[11px] text-emerald-950 space-y-0.5">
+                    <div className="font-mono font-bold">{license.code}</div>
+                    <div className="text-[10px] text-emerald-800">
+                      Son doğrulama:{' '}
+                      {new Date(license.verifiedAt).toLocaleDateString('tr-TR')} (7 günde bir
+                      otomatik kontrol edilir)
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleVerifyLicenseNow()}
+                      disabled={licenseBusy}
+                      className="rounded-lg border border-[#0B3B36] bg-white py-1.5 text-[11px] font-semibold text-[#0B3B36] hover:bg-emerald-50 disabled:opacity-50"
+                    >
+                      {licenseBusy ? 'Kontrol...' : 'Şimdi Doğrula'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleRemoveLicense()}
+                      disabled={licenseBusy}
+                      className="rounded-lg border border-rose-200 bg-rose-50 py-1.5 text-[11px] font-semibold text-rose-800 hover:bg-rose-100 disabled:opacity-50"
+                    >
+                      Lisansı Kaldır
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={(e) => void handleActivateLicense(e)} className="space-y-2.5">
+                  <input
+                    type="text"
+                    value={licenseCodeInput}
+                    onChange={(e) => setLicenseCodeInput(e.target.value.toUpperCase())}
+                    placeholder="SL-PRO-XXXX-XXXX"
+                    className="w-full rounded-lg border border-zinc-300 px-3 py-2 font-mono text-xs tracking-wide uppercase"
+                  />
+                  <button
+                    type="submit"
+                    disabled={licenseBusy || !licenseCodeInput.trim()}
+                    className="w-full rounded-lg bg-[#0B3B36] py-2 text-xs font-semibold text-white hover:bg-[#082c28] disabled:opacity-50"
+                  >
+                    {licenseBusy ? 'Doğrulanıyor...' : 'Lisansı Aktif Et'}
+                  </button>
+                  <div className="flex items-center justify-between text-[10px] text-zinc-500">
+                    <span>Sınırsız denetim, Piyasa, Mağaza, Excel &amp; AI</span>
+                    <a
+                      href={SHOPLENS_PRICING_URL}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-0.5 font-bold text-[#0B3B36] hover:underline shrink-0"
+                    >
+                      Satın Al <ExternalLink className="h-2.5 w-2.5" />
+                    </a>
+                  </div>
+                </form>
+              )}
+
+              {licenseNotice && (
+                <div
+                  className={`rounded-lg border px-2.5 py-2 text-[11px] leading-relaxed ${
+                    licenseNotice.ok
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                      : 'border-rose-200 bg-rose-50 text-rose-800'
+                  }`}
+                >
+                  {licenseNotice.message}
+                </div>
+              )}
+            </div>
+
+            <form onSubmit={saveSettings} className="space-y-3">
             <div className="rounded-xl border border-zinc-200 bg-white p-4 space-y-3">
               <div>
                 <h2 className="text-sm font-bold text-zinc-900">Yapay Zekâ &amp; Çalışma Modu</h2>
@@ -1565,6 +1835,16 @@ export function App() {
 
               {aiMode === 'byok' && (
                 <div className="space-y-3 pt-1">
+                  {!isPro && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 flex items-start gap-2 text-[11px] text-amber-950">
+                      <Lock className="h-3.5 w-3.5 text-amber-700 shrink-0 mt-0.5" />
+                      <span>
+                        <strong>Pro Özelliği:</strong> Kendi Gemini/OpenAI anahtarınızı kullanmak
+                        için yukarıdan lisansınızı aktif edin. Anahtarınızı şimdiden test
+                        edebilirsiniz.
+                      </span>
+                    </div>
+                  )}
                   <div>
                     <label className="block text-[11px] font-semibold text-zinc-700 mb-1">
                       AI Sağlayıcısı
@@ -1741,7 +2021,8 @@ export function App() {
                 </p>
               )}
             </div>
-          </form>
+            </form>
+          </div>
         )}
 
         {/* HISTORY */}
@@ -1788,6 +2069,41 @@ export function App() {
         {/* STORE SCAN */}
         {tab === 'store' && (
           <div className="space-y-3">
+            {!isPro ? (
+              <div className="rounded-xl border border-emerald-200 bg-white p-5 text-center space-y-3">
+                <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-[#0B3B36] text-emerald-300">
+                  <Lock className="h-5 w-5" />
+                </div>
+                <div className="space-y-1">
+                  <h2 className="text-sm font-bold text-zinc-900">
+                    Mağaza Toplu Tarama — Pro Özelliği
+                  </h2>
+                  <p className="text-[11px] text-zinc-500 leading-relaxed">
+                    Tek tıkla 60+ ürün kartının puan, fiyat ve başlık risklerini tarayıp Türkçe
+                    Excel (CSV) olarak indirmek için ShopLens Pro veya Ekip lisansınızı aktif edin.
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setTab('settings')}
+                    className="rounded-xl bg-[#0B3B36] py-2 text-xs font-semibold text-white hover:bg-[#082c28]"
+                  >
+                    Lisans Gir
+                  </button>
+                  <a
+                    href={SHOPLENS_PRICING_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#0B3B36] py-2 text-xs font-semibold text-[#0B3B36] hover:bg-emerald-50"
+                  >
+                    <span>Pro Al (499 TL)</span>
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
+              </div>
+            ) : (
+            <>
             <button
               type="button"
               onClick={handleScanStorePage}
@@ -1890,6 +2206,8 @@ export function App() {
                 </div>
               ))}
             </div>
+            </>
+            )}
           </div>
         )}
 
@@ -1905,6 +2223,24 @@ export function App() {
               <ScanSearch className="h-4 w-4" />
               <span>{loading ? 'Sayfa Analiz Ediliyor...' : 'Bu Ürünü Denetle'}</span>
             </button>
+
+            {!isPro && (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-[10px] text-zinc-600">
+                <span>
+                  Ücretsiz günlük hak:{' '}
+                  <strong className={remainingFreeAudits === 0 ? 'text-rose-700' : 'text-[#0B3B36]'}>
+                    {remainingFreeAudits}/{FREE_DAILY_AUDIT_LIMIT} kaldı
+                  </strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setTab('settings')}
+                  className="font-bold text-[#0B3B36] hover:underline"
+                >
+                  Sınırsız Pro →
+                </button>
+              </div>
+            )}
 
             {/* Quick-Action Welcome Cards when no product has been scanned yet */}
             {!extracted && !loading && (
@@ -2097,6 +2433,41 @@ export function App() {
 
                 {/* MARKET PRICES: Other Sellers + Similar Products + Cross-Marketplace Links */}
                 {auditSubTab === 'market' && (
+                  !isPro ? (
+                    <div className="rounded-xl border border-amber-200 bg-white p-5 text-center space-y-3">
+                      <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-[#0B3B36] text-amber-300">
+                        <Lock className="h-5 w-5" />
+                      </div>
+                      <div className="space-y-1">
+                        <h3 className="text-sm font-bold text-zinc-900">
+                          Piyasa Fiyatları &amp; Rakip Satıcılar — Pro
+                        </h3>
+                        <p className="text-[11px] text-zinc-500 leading-relaxed">
+                          En düşük / ortalama / en yüksek fiyat aralığı, diğer mağaza teklifleri
+                          ve tek tıkla pazaryeri fiyat karşılaştırması için ShopLens Pro lisansınızı
+                          aktif edin.
+                        </p>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setTab('settings')}
+                          className="rounded-xl bg-[#0B3B36] py-2 text-xs font-semibold text-white hover:bg-[#082c28]"
+                        >
+                          Lisans Gir
+                        </button>
+                        <a
+                          href={SHOPLENS_PRICING_URL}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#0B3B36] py-2 text-xs font-semibold text-[#0B3B36] hover:bg-emerald-50"
+                        >
+                          <span>Pro Al (499 TL)</span>
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </div>
+                    </div>
+                  ) : (
                   <div className="space-y-3">
                     {marketMin !== null && marketMax !== null && marketAvg !== null ? (
                       <div className="rounded-xl border border-zinc-200 bg-white p-3.5 space-y-2.5">
@@ -2307,6 +2678,7 @@ export function App() {
                       </div>
                     )}
                   </div>
+                  )
                 )}
 
                 {/* PRODUCT CHECK-UP SCORECARD & VERIFIED RAW DATA */}
@@ -2381,8 +2753,12 @@ export function App() {
                       onClick={handleExportCheckupCsv}
                       className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-[#0B3B36] bg-white py-2 text-[11px] font-bold text-[#0B3B36] hover:bg-emerald-50"
                     >
-                      <Download className="h-3.5 w-3.5" />
-                      <span>Check-Up Raporunu Excel / CSV İndir</span>
+                      {isPro ? <Download className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+                      <span>
+                        {isPro
+                          ? 'Check-Up Raporunu Excel / CSV İndir'
+                          : 'Excel / CSV İndir (Pro)'}
+                      </span>
                     </button>
 
                     <details className="rounded-xl border border-zinc-200 bg-white p-3">
