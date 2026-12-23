@@ -1,0 +1,25 @@
+{
+  "name": "shoplens",
+  "version": "1.4.0",
+  "private": true,
+  "description": "ShopLens — E-Ticaret Kalite, SEO, Kâr & Rakip Analiz Chrome Eklentisi ve Bağımsız Tanıtım Sitesi",
+  "packageManager": "pnpm@12.18.0",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "dev:web": "pnpm --filter @shoplens/web dev",
+    "dev:ext": "pnpm --filter @shoplens/extension dev",
+    "build": "turbo run build",
+    "build:ext": "pnpm --filter @shoplens/extension build",
+    "build:web": "pnpm --filter @shoplens/web build",
+    "test": "turbo run test",
+    "typecheck": "turbo run typecheck",
+    "clean": "turbo run clean"
+  },
+  "devDependencies": {
+    "turbo": "^2.5.0",
+    "typescript": "^5.8.2"
+  }
+}

@@ -1,0 +1,2728 @@
+import { useEffect, useState } from 'react';
+import {
+  AUDIT_CATEGORY_LABELS,
+  calculateQualityScore,
+  generateCopyReadyFix,
+  generateFaqParagraphFromQuestions,
+  generateImprovedListingDraft,
+  generateSeoSalesPackage,
+  parseTrendyolUrl,
+  runDeterministicAuditRules,
+  type AuditFindingOutput,
+  type ExtensionIngestInput,
+  type ImprovedListingDraft,
+  type MarketplaceType,
+  type ReviewInsightSummary,
+  type SeoSalesPackage,
+} from '@shoplens/shared';
+import { QualityScoreBadge, SeverityBadge } from '@shoplens/ui';
+import {
+  Calculator,
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  GitCompare,
+  History,
+  Image as ImageIcon,
+  MessageSquareText,
+  ScanSearch,
+  Settings,
+  Sparkles,
+  Store,
+  Trash2,
+} from 'lucide-react';
+import type {
+  ImageResolutionAudit,
+  PageExtrasPayload,
+  StoreCardSummary,
+} from '../content/marketplace-extractor';
+import {
+  BYOK_MODELS,
+  BYOK_PROVIDER_LABELS,
+  getDefaultModel,
+  runByokCompareAdvice,
+  runByokProductAudit,
+  runByokReviewFaq,
+  runByokVisionImageAudit,
+  sanitizeApiKey,
+  testByokConnection,
+  type AiMode,
+  type ByokProvider,
+  type VisionAuditResult,
+} from './byok-ai';
+import { downloadCsvFile, slugifyFilename } from './csv-export';
+
+const MARKETPLACE_DISPLAY_LABELS: Record<MarketplaceType, string> = {
+  TRENDYOL: 'Trendyol',
+  HEPSIBURADA: 'Hepsiburada',
+  N11: 'N11',
+  AMAZON_TR: 'Amazon TR',
+  CUSTOM: 'Özel Mağaza',
+};
+
+interface LocalHistoryItem {
+  id: string;
+  title: string;
+  score: number;
+  seoScore: number;
+  findingCount: number;
+  auditedAt: string;
+  mode: 'LOCAL' | 'BYOK' | 'CLOUD';
+}
+
+interface CompareSnapshot {
+  title: string;
+  marketplace: MarketplaceType;
+  qualityScore: number;
+  seoScore: number;
+  priceTry: number | null;
+  imageCount: number;
+  descLength: number;
+  findingCount: number;
+}
+
+type MainTab = 'audit' | 'profit' | 'reviews' | 'store' | 'compare' | 'history' | 'settings';
+
+export function App() {
+  const [tab, setTab] = useState<MainTab>('audit');
+  const [apiUrl, setApiUrl] = useState('http://localhost:4000/api/v1');
+  const [apiKey, setApiKey] = useState('');
+  const [aiMode, setAiMode] = useState<AiMode>('local');
+  const [byokProvider, setByokProvider] = useState<ByokProvider>('gemini');
+  const [byokApiKey, setByokApiKey] = useState('');
+  const [byokModel, setByokModel] = useState<string>(getDefaultModel('gemini'));
+  const [showByokKey, setShowByokKey] = useState(false);
+  const [testingByok, setTestingByok] = useState(false);
+  const [byokTestResult, setByokTestResult] = useState<{ ok: boolean; message: string } | null>(
+    null,
+  );
+  const [savedNotice, setSavedNotice] = useState(false);
+
+  // Single product audit state
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [modeNote, setModeNote] = useState<string | null>(null);
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const [extracted, setExtracted] = useState<ExtensionIngestInput | null>(null);
+  const [pageExtras, setPageExtras] = useState<PageExtrasPayload | null>(null);
+  const [manualTitle, setManualTitle] = useState('');
+  const [manualDesc, setManualDesc] = useState('');
+  const [score, setScore] = useState<number | null>(null);
+  const [disclaimer, setDisclaimer] = useState<string | null>(null);
+  const [findings, setFindings] = useState<
+    (AuditFindingOutput & { copyText: string; isAi?: boolean })[]
+  >([]);
+  const [improvedDraft, setImprovedDraft] = useState<ImprovedListingDraft | null>(null);
+  const [seoPkg, setSeoPkg] = useState<SeoSalesPackage | null>(null);
+  const [auditSubTab, setAuditSubTab] = useState<'checkup' | 'risk' | 'seo' | 'images' | 'market'>('checkup');
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  // Module 1: Profit & Return Cost Calculator
+  const [salePrice, setSalePrice] = useState<number>(699);
+  const [unitCost, setUnitCost] = useState<number>(280);
+  const [commissionPct, setCommissionPct] = useState<number>(21);
+  const [shippingCost, setShippingCost] = useState<number>(65);
+  const [returnCost, setReturnCost] = useState<number>(115);
+  const [vatPct, setVatPct] = useState<number>(20);
+  const [returnRatePct, setReturnRatePct] = useState<number>(12);
+  const [adSpendPct, setAdSpendPct] = useState<number>(8);
+  const [serviceFeeTry, setServiceFeeTry] = useState<number>(8.99);
+  const [withholdingPct, setWithholdingPct] = useState<number>(1);
+
+  // Module 3: Vision AI Image Audit
+  const [visionLoading, setVisionLoading] = useState(false);
+  const [visionResult, setVisionResult] = useState<VisionAuditResult | null>(null);
+  const [visionError, setVisionError] = useState<string | null>(null);
+
+  // Module 2: Reviews & Q&A Miner
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewsInput, setReviewsInput] = useState('');
+  const [extractedReviewCount, setExtractedReviewCount] = useState<number | null>(null);
+  const [faqResult, setFaqResult] = useState<{
+    detectedTopics: string[];
+    faqParagraph: string;
+    insights?: ReviewInsightSummary;
+  } | null>(null);
+
+  // Store page scan state
+  const [storeScanning, setStoreScanning] = useState(false);
+  const [storeUrlInfo, setStoreUrlInfo] = useState<string | null>(null);
+  const [storeCards, setStoreCards] = useState<
+    (StoreCardSummary & { quickScore: number; issue: string | null })[]
+  >([]);
+
+  // Module 4: Competitor Compare
+  const [compareA, setCompareA] = useState<CompareSnapshot | null>(null);
+  const [compareB, setCompareB] = useState<CompareSnapshot | null>(null);
+  const [compareAiLoading, setCompareAiLoading] = useState(false);
+  const [compareAdvice, setCompareAdvice] = useState<{
+    headline: string;
+    actions: string[];
+    usedModel: string;
+  } | null>(null);
+
+  // Local history state
+  const [history, setHistory] = useState<LocalHistoryItem[]>([]);
+
+  useEffect(() => {
+    if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+      chrome.storage.local.get(
+        [
+          'apiUrl',
+          'apiKey',
+          'aiMode',
+          'byokProvider',
+          'byokApiKey',
+          'byokModel',
+          'auditHistory',
+          'compareA',
+          'compareB',
+        ],
+        (res) => {
+          if (typeof res.apiUrl === 'string') setApiUrl(res.apiUrl);
+          if (typeof res.apiKey === 'string') setApiKey(res.apiKey);
+          if (res.aiMode === 'local' || res.aiMode === 'byok' || res.aiMode === 'cloud') {
+            setAiMode(res.aiMode);
+          } else if (typeof res.apiKey === 'string' && res.apiKey.trim()) {
+            setAiMode('cloud');
+          }
+          if (res.byokProvider === 'gemini' || res.byokProvider === 'openai') {
+            setByokProvider(res.byokProvider);
+          }
+          if (typeof res.byokApiKey === 'string') setByokApiKey(res.byokApiKey);
+          if (typeof res.byokModel === 'string' && res.byokModel.trim()) {
+            setByokModel(res.byokModel);
+          }
+          if (Array.isArray(res.auditHistory)) {
+            setHistory(res.auditHistory as LocalHistoryItem[]);
+          }
+          if (res.compareA) setCompareA(res.compareA as CompareSnapshot);
+          if (res.compareB) setCompareB(res.compareB as CompareSnapshot);
+        },
+      );
+    }
+  }, []);
+
+  function copyWithFeedback(text: string, key: string) {
+    navigator.clipboard.writeText(text).catch(() => undefined);
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey(null), 1500);
+  }
+
+  function pushHistory(item: LocalHistoryItem) {
+    const next = [item, ...history].slice(0, 20);
+    setHistory(next);
+    if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+      chrome.storage.local.set({ auditHistory: next });
+    }
+  }
+
+  function clearHistory() {
+    setHistory([]);
+    if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+      chrome.storage.local.set({ auditHistory: [] });
+    }
+  }
+
+  function saveSettings(e: React.FormEvent) {
+    e.preventDefault();
+    if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+      chrome.storage.local.set(
+        {
+          apiUrl: apiUrl.trim(),
+          apiKey: apiKey.trim(),
+          aiMode,
+          byokProvider,
+          byokApiKey: sanitizeApiKey(byokApiKey),
+          byokModel,
+        },
+        () => {
+          setSavedNotice(true);
+          setTimeout(() => setSavedNotice(false), 2000);
+        },
+      );
+    }
+  }
+
+  async function handleTestByok() {
+    setTestingByok(true);
+    setByokTestResult(null);
+    try {
+      const res = await testByokConnection({
+        provider: byokProvider,
+        apiKey: byokApiKey,
+        model: byokModel,
+      });
+      setByokTestResult(res);
+    } finally {
+      setTestingByok(false);
+    }
+  }
+
+  async function runAuditOnPayload(payload: ExtensionIngestInput, extras?: PageExtrasPayload) {
+    setExtracted(payload);
+    if (extras) {
+      setPageExtras(extras);
+      if (extras.priceTry) setSalePrice(extras.priceTry);
+    }
+    setManualTitle(payload.product.title);
+    setManualDesc(payload.product.description);
+    setWarnings(payload.extractionWarnings);
+
+    const computedSeo = generateSeoSalesPackage(payload.product);
+    setSeoPkg(computedSeo);
+
+    // Mode 1: Bring Your Own AI Key (Google Gemini / OpenAI) directly from browser
+    if (aiMode === 'byok' && byokApiKey.trim()) {
+      const localBaseline = runDeterministicAuditRules(payload.product);
+      const aiRes = await runByokProductAudit(
+        { provider: byokProvider, apiKey: byokApiKey, model: byokModel },
+        payload.product,
+      );
+
+      if (aiRes.ok) {
+        const seen = new Set(localBaseline.map((f) => f.name.trim().toLowerCase()));
+        const uniqueAi = aiRes.data.findings.filter(
+          (f) => !seen.has(f.name.trim().toLowerCase()),
+        );
+        const merged = [
+          ...localBaseline.map((f) => ({
+            ...f,
+            copyText: generateCopyReadyFix(payload.product, f),
+            isAi: false,
+          })),
+          ...uniqueAi.map((f) => ({
+            ...f,
+            copyText: f.recommendedText || generateCopyReadyFix(payload.product, f),
+            isAi: true,
+          })),
+        ];
+        const mergedScore = calculateQualityScore(merged);
+        setScore(mergedScore.score);
+        setDisclaimer(mergedScore.disclaimer);
+        setFindings(merged);
+        setImprovedDraft(generateImprovedListingDraft(payload.product, merged));
+
+        const enhancedSeo: SeoSalesPackage = {
+          ...computedSeo,
+          suggestedTitles: aiRes.data.suggestedTitles ?? computedSeo.suggestedTitles,
+          salesDescription: aiRes.data.salesDescription ?? computedSeo.salesDescription,
+          keywords: aiRes.data.keywords ?? computedSeo.keywords,
+        };
+        setSeoPkg(enhancedSeo);
+
+        const usedModel = aiRes.data.usedModel || byokModel;
+        const fallbackInfo = usedModel !== byokModel ? ' — yoğunluk nedeniyle yedek model' : '';
+        setModeNote(
+          `${BYOK_PROVIDER_LABELS[byokProvider]} (${usedModel}${fallbackInfo}) ile AI denetimi ve SEO önerisi tamamlandı.`,
+        );
+        pushHistory({
+          id: `h_${Date.now()}`,
+          title: payload.product.title,
+          score: mergedScore.score,
+          seoScore: enhancedSeo.seoScore,
+          findingCount: merged.length,
+          auditedAt: new Date().toISOString(),
+          mode: 'BYOK',
+        });
+        return;
+      }
+
+      const fallbackFindings = localBaseline.map((f) => ({
+        ...f,
+        copyText: generateCopyReadyFix(payload.product, f),
+      }));
+      const fallbackScore = calculateQualityScore(fallbackFindings);
+      setScore(fallbackScore.score);
+      setDisclaimer(fallbackScore.disclaimer);
+      setFindings(fallbackFindings);
+      setImprovedDraft(generateImprovedListingDraft(payload.product, fallbackFindings));
+      setModeNote(`Yerel modda tamamlandı (AI atlandı: ${aiRes.error})`);
+      pushHistory({
+        id: `h_${Date.now()}`,
+        title: payload.product.title,
+        score: fallbackScore.score,
+        seoScore: computedSeo.seoScore,
+        findingCount: fallbackFindings.length,
+        auditedAt: new Date().toISOString(),
+        mode: 'LOCAL',
+      });
+      return;
+    }
+
+    // Mode 2: Optional ShopLens Cloud SaaS Backend
+    if (aiMode === 'cloud' && apiKey.trim()) {
+      const apiRes = (await chrome.runtime.sendMessage({
+        type: 'SEND_AUDIT_TO_API',
+        payload,
+      })) as {
+        ok: boolean;
+        code?: string;
+        error?: string;
+        data?: {
+          qualityScore: number;
+          disclaimer: string;
+          findings: AuditFindingOutput[];
+        };
+      };
+
+      if (apiRes?.ok && apiRes.data) {
+        const mapped = apiRes.data.findings.map((f) => ({
+          ...f,
+          copyText: generateCopyReadyFix(payload.product, f),
+        }));
+        setScore(apiRes.data.qualityScore);
+        setDisclaimer(apiRes.data.disclaimer);
+        setFindings(mapped);
+        setImprovedDraft(generateImprovedListingDraft(payload.product, mapped));
+        setModeNote('ShopLens Bulut AI Engine ile denetlendi ve kaydedildi.');
+        pushHistory({
+          id: `h_${Date.now()}`,
+          title: payload.product.title,
+          score: apiRes.data.qualityScore,
+          seoScore: computedSeo.seoScore,
+          findingCount: mapped.length,
+          auditedAt: new Date().toISOString(),
+          mode: 'CLOUD',
+        });
+        return;
+      }
+    }
+
+    // Mode 3: Default Instant Local Deterministic Mode
+    const localFindings = runDeterministicAuditRules(payload.product).map((f) => ({
+      ...f,
+      copyText: generateCopyReadyFix(payload.product, f),
+    }));
+    const localScore = calculateQualityScore(localFindings);
+    setScore(localScore.score);
+    setDisclaimer(localScore.disclaimer);
+    setFindings(localFindings);
+    setImprovedDraft(generateImprovedListingDraft(payload.product, localFindings));
+    setModeNote('Anlık Yerel Denetim Modu (sunucu gerekmeden çalışır).');
+    pushHistory({
+      id: `h_${Date.now()}`,
+      title: payload.product.title,
+      score: localScore.score,
+      seoScore: computedSeo.seoScore,
+      findingCount: localFindings.length,
+      auditedAt: new Date().toISOString(),
+      mode: 'LOCAL',
+    });
+  }
+
+  async function ensureOriginPermissionForUrls(urls: string[]): Promise<void> {
+    if (typeof chrome === 'undefined' || !chrome.permissions?.request) return;
+    const origins = new Set<string>();
+    for (const raw of urls) {
+      try {
+        const u = new URL(raw);
+        if (u.protocol === 'https:') {
+          origins.add(`${u.origin}/*`);
+        }
+      } catch {
+        // Ignore invalid URL
+      }
+    }
+    if (origins.size === 0) return;
+    try {
+      const originList = Array.from(origins);
+      const already = await chrome.permissions.contains({ origins: originList });
+      if (!already) {
+        await chrome.permissions.request({ origins: originList });
+      }
+    } catch {
+      // Fall back gracefully — activeTab or existing host_permissions may still allow access
+    }
+  }
+
+  async function handleAuditPage() {
+    setLoading(true);
+    setError(null);
+    setModeNote(null);
+    setWarnings([]);
+
+    try {
+      if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (tab?.url && /^https:\/\//i.test(tab.url)) {
+          await ensureOriginPermissionForUrls([tab.url]);
+        }
+      }
+
+      const extractRes = (await chrome.runtime.sendMessage({
+        type: 'EXTRACT_ACTIVE_TAB',
+      })) as {
+        ok: boolean;
+        data?: ExtensionIngestInput;
+        extras?: PageExtrasPayload;
+        error?: string;
+      };
+
+      if (!extractRes?.ok || !extractRes.data) {
+        setError(extractRes?.error ?? 'Ürün verisi okunamadı.');
+        setLoading(false);
+        return;
+      }
+
+      await runAuditOnPayload(extractRes.data, extractRes.extras);
+    } catch {
+      setError('Denetim sırasında beklenmedik bir hata oluştu.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleManualReaudit() {
+    if (!extracted) return;
+    setLoading(true);
+    try {
+      await runAuditOnPayload({
+        ...extracted,
+        product: {
+          ...extracted.product,
+          title: manualTitle.trim() || extracted.product.title,
+          description: manualDesc.trim(),
+        },
+      });
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handlePullPriceFromPage() {
+    setError(null);
+    try {
+      const res = (await chrome.runtime.sendMessage({
+        type: 'GET_ACTIVE_PAGE_EXTRAS',
+      })) as { ok: boolean; data?: PageExtrasPayload; error?: string };
+      if (res?.ok && res.data?.priceTry) {
+        setSalePrice(res.data.priceTry);
+        setPageExtras(res.data);
+      } else {
+        setError('Sayfadan otomatik fiyat okunamadı; satış fiyatını elle girebilirsiniz.');
+      }
+    } catch {
+      setError('Sayfa fiyatına erişilemedi.');
+    }
+  }
+
+  async function generateFaqForLines(lines: string[]) {
+    const localSummary = generateFaqParagraphFromQuestions(lines);
+    if (aiMode === 'byok' && byokApiKey.trim()) {
+      const aiRes = await runByokReviewFaq(
+        { provider: byokProvider, apiKey: byokApiKey, model: byokModel },
+        lines,
+      );
+      if (aiRes.ok) {
+        setFaqResult({ ...aiRes.data, insights: localSummary.insights });
+        return;
+      }
+      setError(`Yerel özet üretildi (AI atlandı: ${aiRes.error})`);
+    }
+    setFaqResult(localSummary);
+  }
+
+  async function handleMineReviewsFromPage() {
+    setReviewLoading(true);
+    setError(null);
+    try {
+      const res = (await chrome.runtime.sendMessage({
+        type: 'GET_ACTIVE_PAGE_EXTRAS',
+      })) as { ok: boolean; data?: PageExtrasPayload; error?: string };
+
+      if (!res?.ok || !res.data) {
+        setError(res?.error ?? 'Sayfadaki yorumlar okunamadı.');
+        return;
+      }
+      const list = res.data.reviewsAndQuestions;
+      setExtractedReviewCount(list.length);
+      if (list.length > 0) {
+        setReviewsInput(list.join('\n'));
+        await generateFaqForLines(list);
+      } else {
+        setError(
+          'Bu sayfada açık yorum/soru tespit edilemedi. Pazaryerinde "Değerlendirmeler / Yorumlar" veya "Sorular" sekmesine tıklayıp sayfayı biraz aşağı kaydırdıktan sonra tekrar deneyin ya da yorumları aşağıya yapıştırın.',
+        );
+      }
+    } finally {
+      setReviewLoading(false);
+    }
+  }
+
+  async function handleGenerateFaqManual() {
+    const lines = reviewsInput
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length === 0) return;
+    setReviewLoading(true);
+    setError(null);
+    try {
+      await generateFaqForLines(lines);
+    } finally {
+      setReviewLoading(false);
+    }
+  }
+
+  async function handleScanStorePage() {
+    setStoreScanning(true);
+    setError(null);
+    setStoreCards([]);
+    try {
+      const res = (await chrome.runtime.sendMessage({
+        type: 'SCAN_ACTIVE_STORE_TAB',
+      })) as {
+        ok: boolean;
+        error?: string;
+        data?: { pageUrl: string; cards: StoreCardSummary[] };
+      };
+
+      if (!res?.ok || !res.data) {
+        setError(res?.error ?? 'Mağaza sayfası okunamadı.');
+        return;
+      }
+
+      const parsed = parseTrendyolUrl(res.data.pageUrl);
+      setStoreUrlInfo(
+        parsed.storeSlug
+          ? `${parsed.storeSlug} (ID: ${parsed.merchantId ?? '—'})`
+          : res.data.pageUrl,
+      );
+
+      const evaluated = res.data.cards
+        .map((card) => {
+          let quickScore = 100;
+          const issues: string[] = [];
+
+          const hasSpecOrAgeOrPack =
+            /(\d+([.,]\d+)?\s*['’]?(?:cm|mm|m|mt|metre|kg|gr|g|ml|lt|l|w|watt|mah|gb|adet|li|lı|lu|lü|set|parça|hız|mod|ay|yaş)\b|yenidoğan|%\s*\d+)/i.test(
+              card.title,
+            );
+
+          if (card.title.length < 22) {
+            quickScore -= 18;
+            issues.push('Başlık çok kısa / açıklayıcı değil');
+          }
+          if (
+            /(kesinlikle\s+(bozulmaz|kırılmaz)|her\s+bedene\s+uyar|tüm\s+cihazlarla\s+uyumlu)/i.test(
+              card.title,
+            )
+          ) {
+            quickScore -= 15;
+            issues.push('Başlıkta yanıltıcı mutlak ifade var');
+          }
+          if (!hasSpecOrAgeOrPack) {
+            quickScore -= 10;
+            issues.push('Başlıkta yaş/beden/ölçü/adet ayırt edicisi yok');
+          }
+          if (card.rating !== undefined && card.rating < 4.2) {
+            quickScore -= card.rating < 3.8 ? 25 : 14;
+            issues.push(`Düşük ürün puanı (${card.rating}★) — yorumları inceleyin`);
+          }
+          if (!card.imageUrl) {
+            quickScore -= 15;
+            issues.push('Görsel önizlemesi okunamadı');
+          }
+
+          return {
+            ...card,
+            quickScore: Math.max(0, quickScore),
+            issue: issues.length > 0 ? issues.join(' • ') : null,
+          };
+        })
+        .sort((a, b) => a.quickScore - b.quickScore);
+
+      setStoreCards(evaluated);
+      if (evaluated.length === 0) {
+        setError('Bu sayfada mağaza ürün kartı bulunamadı.');
+      }
+    } finally {
+      setStoreScanning(false);
+    }
+  }
+
+  function pinForCompare(slot: 'A' | 'B') {
+    if (!extracted || score === null || !seoPkg) {
+      setError('Karşılaştırmaya sabitlemek için önce "Ürün" sekmesinden bir ürünü denetleyin.');
+      return;
+    }
+    const snap: CompareSnapshot = {
+      title: extracted.product.title,
+      marketplace: extracted.marketplace,
+      qualityScore: score,
+      seoScore: seoPkg.seoScore,
+      priceTry: pageExtras?.priceTry ?? null,
+      imageCount: extracted.product.images.length,
+      descLength: extracted.product.description.length,
+      findingCount: findings.length,
+    };
+    if (slot === 'A') {
+      setCompareA(snap);
+      chrome.storage?.local?.set({ compareA: snap });
+    } else {
+      setCompareB(snap);
+      chrome.storage?.local?.set({ compareB: snap });
+    }
+    setTab('compare');
+  }
+
+  async function handleCompareAiAdvice() {
+    if (!compareA || !compareB) return;
+    if (aiMode !== 'byok' || !byokApiKey.trim()) {
+      setTab('settings');
+      setError('AI rakip stratejisi için Ayarlar sekmesinden Gemini veya OpenAI anahtarınızı kaydedin.');
+      return;
+    }
+    setCompareAiLoading(true);
+    setError(null);
+    try {
+      const res = await runByokCompareAdvice(
+        { provider: byokProvider, apiKey: byokApiKey, model: byokModel },
+        compareA,
+        compareB,
+      );
+      if (res.ok) {
+        setCompareAdvice(res.data);
+      } else {
+        setError(res.error);
+      }
+    } finally {
+      setCompareAiLoading(false);
+    }
+  }
+
+  // Live Profit & Return Impact Math (incl. Ad Spend, Service Fee & E-Commerce Withholding Tax)
+  const commissionTry = (salePrice * commissionPct) / 100;
+  const adSpendTry = (salePrice * adSpendPct) / 100;
+  const withholdingTry = (salePrice * withholdingPct) / 100;
+  const vatDiffTry = ((salePrice - unitCost) * vatPct) / (100 + vatPct);
+  const netProfitPerSale =
+    salePrice -
+    unitCost -
+    commissionTry -
+    adSpendTry -
+    withholdingTry -
+    serviceFeeTry -
+    shippingCost -
+    Math.max(0, vatDiffTry);
+  const profitMarginPct = salePrice > 0 ? (netProfitPerSale / salePrice) * 100 : 0;
+  const effectiveProfitAfterReturns =
+    netProfitPerSale * (1 - returnRatePct / 100) - returnCost * (returnRatePct / 100);
+  const salesWipedByOneReturn =
+    netProfitPerSale > 0 ? Number((returnCost / netProfitPerSale).toFixed(1)) : null;
+  const denom = 1 - (commissionPct + adSpendPct + withholdingPct) / 100 - vatPct / (100 + vatPct);
+  const breakEvenPrice =
+    denom > 0
+      ? Math.ceil(
+          (unitCost * (1 - vatPct / (100 + vatPct)) + shippingCost + serviceFeeTry) / denom,
+        )
+      : 0;
+
+  async function handleRunVisionAudit() {
+    if (!extracted) return;
+    if (aiMode !== 'byok' || !byokApiKey.trim()) {
+      setTab('settings');
+      setError('Görsel AI kontrolü için Ayarlar → Kendi AI sekmesinden Gemini veya OpenAI anahtarınızı kaydedin.');
+      return;
+    }
+    const urls = imageAudits.map((i) => i.url);
+    if (urls.length === 0) return;
+    setVisionLoading(true);
+    setVisionError(null);
+    setVisionResult(null);
+    try {
+      await ensureOriginPermissionForUrls(urls.slice(0, 3));
+      const res = await runByokVisionImageAudit(
+        { provider: byokProvider, apiKey: byokApiKey, model: byokModel },
+        extracted.product,
+        urls,
+      );
+      if (res.ok) setVisionResult(res.data);
+      else setVisionError(res.error);
+    } finally {
+      setVisionLoading(false);
+    }
+  }
+
+  function handleExportStoreCsv() {
+    if (storeCards.length === 0) return;
+    const slug = slugifyFilename(storeUrlInfo || 'magaza-tarama');
+    downloadCsvFile(
+      `shoplens-magaza-${slug}.csv`,
+      ['Marka', 'Ürün Adı', 'Fiyat (TL)', 'Yıldız', 'Ön Kontrol Puanı', 'Uyarı', 'URL'],
+      storeCards.map((c) => [
+        c.brand ?? '',
+        c.title,
+        c.priceTry ?? '',
+        c.rating ?? '',
+        c.quickScore,
+        c.issue ?? 'Temiz',
+        c.productUrl ?? '',
+      ]),
+    );
+  }
+
+  function handleExportMarketCsv() {
+    if (otherSellers.length === 0 && similarProducts.length === 0) return;
+    const slug = slugifyFilename(extracted?.product.title || 'piyasa-fiyatlari');
+    downloadCsvFile(
+      `shoplens-piyasa-${slug}.csv`,
+      ['Tür', 'Mağaza / Marka', 'Ürün / Teklif', 'Fiyat (TL)', 'Puan', 'URL'],
+      [
+        ...otherSellers.map((s) => [
+          'Diğer Satıcı',
+          s.sellerName,
+          extracted?.product.title ?? '',
+          s.priceTry,
+          s.rating ?? '',
+          s.url ?? '',
+        ]),
+        ...similarProducts.map((p) => [
+          'Benzer Ürün',
+          p.brand ?? '',
+          p.title,
+          p.priceTry,
+          '',
+          p.url ?? '',
+        ]),
+      ],
+    );
+  }
+
+  function handleExportCheckupCsv() {
+    if (!extracted) return;
+    const slug = slugifyFilename(extracted.product.title, 'urun-checkup');
+    downloadCsvFile(
+      `shoplens-checkup-${slug}.csv`,
+      ['Bölüm', 'Kontrol', 'Durum', 'Detay'],
+      [
+        ['Genel', 'Platform', pageExtras?.platformLabel ?? '', extracted.pageUrl],
+        ['Genel', 'Başlık', '', extracted.product.title],
+        ['Genel', 'Marka', '', extracted.product.brand ?? ''],
+        ['Genel', 'Fiyat', '', pageExtras?.priceTry ?? ''],
+        ['Genel', 'Kalite Puanı', `${score ?? 0}/100`, `Check-Up %${checkupScore}`],
+        ...checkupItems.map((it) => [
+          'Check-Up',
+          it.label,
+          it.status === 'ok' ? 'TAMAM' : it.status === 'warn' ? 'GELİŞTİR' : 'EKSİK',
+          it.detail,
+        ]),
+        ...findings.map((f) => ['Bulgu', f.name, f.severity, f.description]),
+      ],
+    );
+  }
+
+  const imageAudits: ImageResolutionAudit[] = pageExtras?.imageAudits ?? [];
+  const otherSellers = pageExtras?.otherSellers ?? [];
+  const similarProducts = pageExtras?.similarProducts ?? [];
+
+  const marketPrices = [
+    ...otherSellers.map((s) => s.priceTry),
+    ...similarProducts.map((p) => p.priceTry),
+  ].filter((p) => Number.isFinite(p) && p > 0);
+  const marketMin = marketPrices.length > 0 ? Math.min(...marketPrices) : null;
+  const marketMax = marketPrices.length > 0 ? Math.max(...marketPrices) : null;
+  const marketAvg =
+    marketPrices.length > 0
+      ? marketPrices.reduce((sum, p) => sum + p, 0) / marketPrices.length
+      : null;
+
+  const storePrices = storeCards
+    .map((c) => c.priceTry)
+    .filter((p): p is number => typeof p === 'number' && Number.isFinite(p) && p > 0);
+  const storeMin = storePrices.length > 0 ? Math.min(...storePrices) : null;
+  const storeMax = storePrices.length > 0 ? Math.max(...storePrices) : null;
+  const storeAvg =
+    storePrices.length > 0
+      ? storePrices.reduce((sum, p) => sum + p, 0) / storePrices.length
+      : null;
+
+  const searchQueryText = extracted
+    ? [extracted.product.brand, extracted.product.title]
+        .filter(Boolean)
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 75)
+    : '';
+  const encodedQuery = encodeURIComponent(searchQueryText);
+
+  // Real Product Check-Up Scorecard (100% derived from verified extracted page data — never fabricated)
+  const checkupItems: {
+    label: string;
+    detail: string;
+    status: 'ok' | 'warn' | 'fail';
+  }[] = extracted
+    ? (() => {
+        const attrCount = Object.keys(extracted.product.attributes).length;
+        const imgCount = extracted.product.images.length;
+        const hdCount = imageAudits.filter((i) => i.status === 'HD').length;
+        const lowResCount = imageAudits.filter((i) => i.status === 'LOW_RES').length;
+        const descLen = extracted.product.description.length;
+        const titleLen = extracted.product.title.length;
+        const criticalCount = findings.filter((f) => f.severity === 'CRITICAL').length;
+        const highCount = findings.filter((f) => f.severity === 'HIGH').length;
+        const hasDims = Object.keys(extracted.product.dimensions).length > 0;
+
+        return [
+          {
+            label: 'Başlık & Marka',
+            detail:
+              titleLen >= 25 && extracted.product.brand
+                ? `${titleLen} krk • ${extracted.product.brand}`
+                : !extracted.product.brand
+                  ? 'Marka bilgisi eksik'
+                  : `Başlık kısa (${titleLen} krk — öneri 40–90 krk)`,
+            status: titleLen >= 25 && extracted.product.brand ? 'ok' : titleLen < 12 ? 'fail' : 'warn',
+          },
+          {
+            label: 'Açıklama Derinliği',
+            detail:
+              descLen >= 200
+                ? `${descLen} karakter — bilgilendirici`
+                : descLen >= 60
+                  ? `${descLen} karakter — daha fazla detay ekleyin`
+                  : `${descLen} karakter — çok kısa / okunamadı`,
+            status: descLen >= 200 ? 'ok' : descLen >= 60 ? 'warn' : 'fail',
+          },
+          {
+            label: 'Teknik Özellik Tablosu',
+            detail:
+              attrCount >= 3
+                ? `${attrCount} özellik${hasDims ? ' (ölçü/kapasite dahil)' : ''}`
+                : attrCount > 0
+                  ? `Sadece ${attrCount} özellik — tablo genişletilmeli`
+                  : 'Özellik tablosu okunamadı',
+            status: attrCount >= 3 ? 'ok' : attrCount > 0 ? 'warn' : 'fail',
+          },
+          {
+            label: 'Çelişki & İade Riski',
+            detail:
+              criticalCount > 0
+                ? `${criticalCount} kritik, ${highCount} yüksek bulgu`
+                : highCount > 0
+                  ? `${highCount} yüksek öncelikli uyarı`
+                  : findings.length > 0
+                    ? `${findings.length} küçük iyileştirme önerisi`
+                    : 'Kritik çelişki yok',
+            status: criticalCount > 0 ? 'fail' : highCount > 0 ? 'warn' : 'ok',
+          },
+          {
+            label: 'Görsel Adedi & Kalitesi',
+            detail:
+              imgCount === 0
+                ? 'Ürün görseli okunamadı'
+                : lowResCount > 0
+                  ? `${imgCount} görsel (${lowResCount} düşük çözünürlük)`
+                  : imgCount >= 4
+                    ? `${imgCount} görsel${hdCount > 0 ? ` (${hdCount} HD)` : ''}`
+                    : `${imgCount} görsel (en az 4–6 önerilir)`,
+            status: imgCount === 0 || lowResCount > 0 ? 'warn' : imgCount >= 4 ? 'ok' : 'warn',
+          },
+          {
+            label: 'Fiyat & Stok Bilgisi',
+            detail: [
+              pageExtras?.priceTry
+                ? `${pageExtras.priceTry.toLocaleString('tr-TR')} ${pageExtras.currency === 'TRY' ? 'TL' : pageExtras.currency}`
+                : 'Fiyat okunamadı',
+              pageExtras?.inStock === true
+                ? 'Stokta'
+                : pageExtras?.inStock === false
+                  ? 'Stok Tükendi'
+                  : null,
+            ]
+              .filter(Boolean)
+              .join(' • '),
+            status:
+              pageExtras?.inStock === false
+                ? 'fail'
+                : pageExtras?.priceTry
+                  ? 'ok'
+                  : 'warn',
+          },
+          {
+            label: 'Güven Sinyalleri (İade / Kargo)',
+            detail:
+              pageExtras?.hasReturnPolicy && pageExtras?.hasShippingInfo
+                ? 'İade ve kargo bilgisi sayfada mevcut'
+                : pageExtras?.hasShippingInfo
+                  ? 'Kargo var, iade/garanti vurgusu eksik'
+                  : pageExtras?.hasReturnPolicy
+                    ? 'İade var, kargo/teslimat vurgusu eksik'
+                    : 'İade ve kargo bilgisi belirgin değil',
+            status:
+              pageExtras?.hasReturnPolicy && pageExtras?.hasShippingInfo
+                ? 'ok'
+                : pageExtras?.hasReturnPolicy || pageExtras?.hasShippingInfo
+                  ? 'warn'
+                  : 'fail',
+          },
+          ...(pageExtras?.rating !== undefined
+            ? [
+                {
+                  label: 'Müşteri Puanı',
+                  detail: `★ ${pageExtras.rating.toFixed(1)}${pageExtras.reviewCount ? ` (${pageExtras.reviewCount} yorum)` : ''}`,
+                  status: (pageExtras.rating >= 4.2 ? 'ok' : pageExtras.rating >= 3.8 ? 'warn' : 'fail') as
+                    | 'ok'
+                    | 'warn'
+                    | 'fail',
+                },
+              ]
+            : []),
+        ];
+      })()
+    : [];
+
+  const checkupScore =
+    checkupItems.length > 0
+      ? Math.round(
+          (checkupItems.reduce(
+            (sum, item) => sum + (item.status === 'ok' ? 1 : item.status === 'warn' ? 0.5 : 0),
+            0,
+          ) /
+            checkupItems.length) *
+            100,
+        )
+      : 0;
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#F7F7F5] text-zinc-900">
+      {/* Clean 2-Row Header — Zero Overlap on Narrow Side Panels */}
+      <header className="sticky top-0 z-20 bg-[#0B3B36] text-white shadow-xs">
+        <div className="flex items-center justify-between px-3.5 py-2 border-b border-white/10">
+          <div className="flex items-center gap-2">
+            <ScanSearch className="h-4 w-4 text-emerald-300 shrink-0" />
+            <span className="font-bold text-sm tracking-tight">ShopLens</span>
+            <span className="rounded bg-emerald-400/20 px-1.5 py-0.5 font-mono text-[9px] text-emerald-200">
+              v1.4
+            </span>
+            {aiMode === 'byok' && byokApiKey.trim() && (
+              <span className="inline-flex items-center gap-0.5 rounded bg-amber-400/25 border border-amber-300/40 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-200">
+                <Sparkles className="h-2.5 w-2.5" />
+                AI
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setTab('history')}
+              className={`rounded-md p-1.5 ${
+                tab === 'history' ? 'bg-white text-[#0B3B36]' : 'text-emerald-100 hover:bg-white/10'
+              }`}
+              title="Denetim Geçmişi"
+            >
+              <History className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('settings')}
+              className={`rounded-md p-1.5 ${
+                tab === 'settings' ? 'bg-white text-[#0B3B36]' : 'text-emerald-100 hover:bg-white/10'
+              }`}
+              title="Ayarlar"
+            >
+              <Settings className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+
+        <nav className="grid grid-cols-5 gap-1 px-2 py-1.5 bg-[#082E2A]">
+          {(
+            [
+              { id: 'audit', label: 'Ürün', icon: ScanSearch },
+              { id: 'profit', label: 'Kâr', icon: Calculator },
+              { id: 'reviews', label: 'Yorum', icon: MessageSquareText },
+              { id: 'store', label: 'Mağaza', icon: Store },
+              { id: 'compare', label: 'Kıyas', icon: GitCompare },
+            ] as const
+          ).map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] font-semibold transition-colors ${
+                  active ? 'bg-white text-[#0B3B36]' : 'text-emerald-100/85 hover:bg-white/10'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </header>
+
+      <main className="flex-1 p-3.5 space-y-3.5">
+        {error && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+            {error}
+          </div>
+        )}
+
+        {/* MODULE 1: PROFIT, COMMISSION & RETURN LOSS CALCULATOR */}
+        {tab === 'profit' && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xs font-bold text-zinc-900">
+                Kâr, Komisyon &amp; İade Zararı Hesaplayıcı
+              </h2>
+              <button
+                type="button"
+                onClick={handlePullPriceFromPage}
+                className="rounded-lg bg-[#0B3B36] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#082c28]"
+              >
+                Fiyatı Sayfadan Çek
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-zinc-200 bg-white p-3.5 grid grid-cols-2 gap-2.5 text-xs">
+              <label className="space-y-1">
+                <span className="text-[10px] font-semibold text-zinc-500">Satış Fiyatı (TL)</span>
+                <input
+                  type="number"
+                  value={salePrice}
+                  onChange={(e) => setSalePrice(Number(e.target.value))}
+                  className="w-full rounded-lg border border-zinc-300 px-2.5 py-1.5 font-mono text-xs"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] font-semibold text-zinc-500">Alış Maliyeti (TL)</span>
+                <input
+                  type="number"
+                  value={unitCost}
+                  onChange={(e) => setUnitCost(Number(e.target.value))}
+                  className="w-full rounded-lg border border-zinc-300 px-2.5 py-1.5 font-mono text-xs"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] font-semibold text-zinc-500">Komisyon (%)</span>
+                <input
+                  type="number"
+                  value={commissionPct}
+                  onChange={(e) => setCommissionPct(Number(e.target.value))}
+                  className="w-full rounded-lg border border-zinc-300 px-2.5 py-1.5 font-mono text-xs"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] font-semibold text-zinc-500">Gidiş Kargo (TL)</span>
+                <input
+                  type="number"
+                  value={shippingCost}
+                  onChange={(e) => setShippingCost(Number(e.target.value))}
+                  className="w-full rounded-lg border border-zinc-300 px-2.5 py-1.5 font-mono text-xs"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] font-semibold text-zinc-500">İade Kargo+Paket (TL)</span>
+                <input
+                  type="number"
+                  value={returnCost}
+                  onChange={(e) => setReturnCost(Number(e.target.value))}
+                  className="w-full rounded-lg border border-zinc-300 px-2.5 py-1.5 font-mono text-xs"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] font-semibold text-zinc-500">Tahmini İade (%)</span>
+                <input
+                  type="number"
+                  value={returnRatePct}
+                  onChange={(e) => setReturnRatePct(Number(e.target.value))}
+                  className="w-full rounded-lg border border-zinc-300 px-2.5 py-1.5 font-mono text-xs"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] font-semibold text-zinc-500">Reklam (%)</span>
+                <input
+                  type="number"
+                  value={adSpendPct}
+                  onChange={(e) => setAdSpendPct(Number(e.target.value))}
+                  className="w-full rounded-lg border border-zinc-300 px-2.5 py-1.5 font-mono text-xs"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] font-semibold text-zinc-500">Hizmet Bedeli (TL)</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={serviceFeeTry}
+                  onChange={(e) => setServiceFeeTry(Number(e.target.value))}
+                  className="w-full rounded-lg border border-zinc-300 px-2.5 py-1.5 font-mono text-xs"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] font-semibold text-zinc-500">Stopaj (%)</span>
+                <input
+                  type="number"
+                  step="0.1"
+                  value={withholdingPct}
+                  onChange={(e) => setWithholdingPct(Number(e.target.value))}
+                  className="w-full rounded-lg border border-zinc-300 px-2.5 py-1.5 font-mono text-xs"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] font-semibold text-zinc-500">KDV Oranı (%)</span>
+                <select
+                  value={vatPct}
+                  onChange={(e) => setVatPct(Number(e.target.value))}
+                  className="w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 font-mono text-xs"
+                >
+                  <option value={20}>%20</option>
+                  <option value={10}>%10</option>
+                  <option value={1}>%1</option>
+                  <option value={0}>%0 (Muaf)</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div
+                className={`rounded-xl border p-3 ${
+                  netProfitPerSale >= 0
+                    ? 'border-emerald-200 bg-emerald-50/70'
+                    : 'border-rose-200 bg-rose-50'
+                }`}
+              >
+                <div className="text-[10px] font-semibold text-zinc-600">Sipariş Başı Net Kâr</div>
+                <div
+                  className={`mt-1 font-mono text-lg font-extrabold ${
+                    netProfitPerSale >= 0 ? 'text-emerald-800' : 'text-rose-700'
+                  }`}
+                >
+                  {netProfitPerSale.toFixed(2)} TL
+                </div>
+                <div className="text-[10px] text-zinc-500">Marj: %{profitMarginPct.toFixed(1)}</div>
+              </div>
+
+              <div className="rounded-xl border border-zinc-200 bg-white p-3">
+                <div className="text-[10px] font-semibold text-zinc-600">İade Dahil Net Kâr</div>
+                <div
+                  className={`mt-1 font-mono text-lg font-extrabold ${
+                    effectiveProfitAfterReturns >= 0 ? 'text-[#0B3B36]' : 'text-rose-700'
+                  }`}
+                >
+                  {effectiveProfitAfterReturns.toFixed(2)} TL
+                </div>
+                <div className="text-[10px] text-zinc-500">Başabaş: {breakEvenPrice} TL</div>
+              </div>
+            </div>
+
+            {salesWipedByOneReturn !== null && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
+                <strong>İade Etkisi:</strong> Bu üründe yaşanacak <strong>1 gereksiz iade</strong>,
+                yaklaşık <strong>{salesWipedByOneReturn} başarılı siparişin</strong> net kârını
+                siler!
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* MODULE 2: CUSTOMER REVIEW & Q&A MINER */}
+        {tab === 'reviews' && (
+          <div className="space-y-3">
+            <div className="rounded-xl border border-zinc-200 bg-white p-3">
+              <div className="text-xs font-bold text-zinc-900">Yorum &amp; Soru Analizi</div>
+              <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">
+                Sayfadaki müşteri yorumlarını okuyup <strong>neyin sevildiğini</strong>,{' '}
+                <strong>hangi şikâyetlerin çıktığını</strong> ve ilana ekleyebileceğiniz hazır notu
+                çıkarır.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleMineReviewsFromPage}
+              disabled={reviewLoading}
+              className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#0B3B36] py-2.5 text-xs font-semibold text-white hover:bg-[#082c28] disabled:opacity-60"
+            >
+              <MessageSquareText className="h-4 w-4" />
+              <span>
+                {reviewLoading
+                  ? 'Yorum ve Sorular Analiz Ediliyor...'
+                  : 'Sayfadaki Yorum & Soruları Tara'}
+              </span>
+            </button>
+
+            {faqResult?.insights && (
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 py-2 px-1">
+                    <div className="font-mono text-base font-extrabold text-emerald-900">
+                      {faqResult.insights.positiveCount}
+                    </div>
+                    <div className="text-[10px] font-semibold text-emerald-800">Olumlu</div>
+                  </div>
+                  <div className="rounded-xl border border-rose-200 bg-rose-50 py-2 px-1">
+                    <div className="font-mono text-base font-extrabold text-rose-900">
+                      {faqResult.insights.complaintCount}
+                    </div>
+                    <div className="text-[10px] font-semibold text-rose-800">Şikâyet</div>
+                  </div>
+                  <div className="rounded-xl border border-sky-200 bg-sky-50 py-2 px-1">
+                    <div className="font-mono text-base font-extrabold text-sky-900">
+                      {faqResult.insights.questionCount}
+                    </div>
+                    <div className="text-[10px] font-semibold text-sky-800">Soru</div>
+                  </div>
+                </div>
+
+                {faqResult.insights.complaintWarnings.length > 0 && (
+                  <div className="rounded-xl border border-rose-200 bg-white p-3 space-y-1.5">
+                    <div className="text-[11px] font-bold text-rose-800">
+                      Şikâyet &amp; İade Riski Görülen Yorumlar
+                    </div>
+                    <ul className="space-y-1.5">
+                      {faqResult.insights.complaintWarnings.map((q, i) => (
+                        <li
+                          key={i}
+                          className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-950 leading-snug"
+                        >
+                          “{q}”
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {faqResult.insights.customerQuestions.length > 0 && (
+                  <div className="rounded-xl border border-sky-200 bg-white p-3 space-y-1.5">
+                    <div className="text-[11px] font-bold text-sky-900">
+                      Müşterilerin Sorduğu Sorular
+                    </div>
+                    <ul className="space-y-1.5">
+                      {faqResult.insights.customerQuestions.map((q, i) => (
+                        <li
+                          key={i}
+                          className="rounded-lg bg-sky-50 px-2.5 py-1.5 text-[11px] text-sky-950 leading-snug"
+                        >
+                          “{q}”
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {faqResult.insights.positiveHighlights.length > 0 && (
+                  <div className="rounded-xl border border-emerald-200 bg-white p-3 space-y-1.5">
+                    <div className="text-[11px] font-bold text-emerald-900">
+                      Müşterilerin En Sevdiği Yönler
+                    </div>
+                    <ul className="space-y-1.5">
+                      {faqResult.insights.positiveHighlights.map((q, i) => (
+                        <li
+                          key={i}
+                          className="rounded-lg bg-emerald-50/80 px-2.5 py-1.5 text-[11px] text-emerald-950 leading-snug"
+                        >
+                          “{q}”
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {faqResult && (
+              <div className="rounded-xl bg-[#0B3B36] text-white p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-emerald-300">
+                    İlana Yapıştırılacak Hazır Metin
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => copyWithFeedback(faqResult.faqParagraph, 'faq')}
+                    className="inline-flex items-center gap-1 rounded bg-white px-2.5 py-1 text-[10px] font-bold text-[#0B3B36] shrink-0"
+                  >
+                    {copiedKey === 'faq' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                    <span>{copiedKey === 'faq' ? 'Kopyalandı' : 'Kopyala'}</span>
+                  </button>
+                </div>
+                {faqResult.detectedTopics.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {faqResult.detectedTopics.map((t) => (
+                      <span
+                        key={t}
+                        className="rounded-full bg-emerald-400/20 px-2 py-0.5 text-[10px] text-emerald-100"
+                      >
+                        {t}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <pre className="whitespace-pre-wrap font-sans text-[11px] text-emerald-50 leading-relaxed">
+                  {faqResult.faqParagraph}
+                </pre>
+              </div>
+            )}
+
+            <details
+              open={!faqResult}
+              className="rounded-xl border border-zinc-200 bg-white p-3 space-y-2"
+            >
+              <summary className="cursor-pointer text-[11px] font-bold text-zinc-700">
+                {extractedReviewCount && extractedReviewCount > 0
+                  ? `Okunan ham yorumları gör / düzenle (${extractedReviewCount})`
+                  : 'Elle yorum veya soru yapıştır'}
+              </summary>
+              <div className="pt-2 space-y-2">
+                <textarea
+                  rows={4}
+                  value={reviewsInput}
+                  onChange={(e) => setReviewsInput(e.target.value)}
+                  placeholder="Her satıra bir müşteri yorumu veya sorusu..."
+                  className="w-full rounded-lg border border-zinc-300 p-2 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={handleGenerateFaqManual}
+                  className="w-full rounded-lg bg-zinc-900 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
+                >
+                  Bu Yorumları Analiz Et
+                </button>
+              </div>
+            </details>
+          </div>
+        )}
+
+        {/* MODULE 4: COMPETITOR COMPARE */}
+        {tab === 'compare' && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => pinForCompare('A')}
+                className="rounded-xl border border-emerald-300 bg-emerald-50 py-2 text-[11px] font-bold text-[#0B3B36] hover:bg-emerald-100"
+              >
+                + Ürün A Olarak Sabitle
+              </button>
+              <button
+                type="button"
+                onClick={() => pinForCompare('B')}
+                className="rounded-xl border border-sky-300 bg-sky-50 py-2 text-[11px] font-bold text-sky-900 hover:bg-sky-100"
+              >
+                + Rakip B Olarak Sabitle
+              </button>
+            </div>
+
+            {!compareA && !compareB ? (
+              <div className="rounded-xl border border-zinc-200 bg-white p-5 text-center text-xs text-zinc-500">
+                Önce <strong>Ürün</strong> sekmesinden kendi ürününüzü denetleyip <strong>A</strong>{' '}
+                olarak sabitleyin; ardından rakip ürüne geçip denetleyerek <strong>B</strong> olarak
+                sabitleyin. İki ilan yan yana kıyaslanır.
+              </div>
+            ) : (
+              <div className="rounded-xl border border-zinc-200 bg-white overflow-hidden text-xs">
+                <div className="grid grid-cols-3 bg-zinc-50 border-b border-zinc-200 font-bold text-[10px] uppercase text-zinc-500">
+                  <div className="p-2.5">Metrik</div>
+                  <div className="p-2.5 text-emerald-800 truncate">
+                    A: {compareA?.title.slice(0, 16) ?? 'Boş'}
+                  </div>
+                  <div className="p-2.5 text-sky-800 truncate">
+                    B: {compareB?.title.slice(0, 16) ?? 'Boş'}
+                  </div>
+                </div>
+                {[
+                  {
+                    label: 'Kalite Puanı',
+                    a: compareA ? `${compareA.qualityScore}/100` : '—',
+                    b: compareB ? `${compareB.qualityScore}/100` : '—',
+                  },
+                  {
+                    label: 'SEO & Satış',
+                    a: compareA ? `${compareA.seoScore}/100` : '—',
+                    b: compareB ? `${compareB.seoScore}/100` : '—',
+                  },
+                  {
+                    label: 'Fiyat',
+                    a: compareA?.priceTry ? `${compareA.priceTry} TL` : '—',
+                    b: compareB?.priceTry ? `${compareB.priceTry} TL` : '—',
+                  },
+                  {
+                    label: 'Görsel Sayısı',
+                    a: compareA ? `${compareA.imageCount} adet` : '—',
+                    b: compareB ? `${compareB.imageCount} adet` : '—',
+                  },
+                  {
+                    label: 'Açıklama',
+                    a: compareA ? `${compareA.descLength} krk` : '—',
+                    b: compareB ? `${compareB.descLength} krk` : '—',
+                  },
+                  {
+                    label: 'Açık Hata',
+                    a: compareA ? `${compareA.findingCount}` : '—',
+                    b: compareB ? `${compareB.findingCount}` : '—',
+                  },
+                ].map((row) => (
+                  <div
+                    key={row.label}
+                    className="grid grid-cols-3 border-b border-zinc-100 last:border-0 text-[11px]"
+                  >
+                    <div className="p-2.5 font-medium text-zinc-600">{row.label}</div>
+                    <div className="p-2.5 font-mono font-semibold text-zinc-900">{row.a}</div>
+                    <div className="p-2.5 font-mono font-semibold text-zinc-900">{row.b}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {compareA && compareB && (
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  onClick={handleCompareAiAdvice}
+                  disabled={compareAiLoading}
+                  className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#0B3B36] py-2.5 text-xs font-semibold text-white hover:bg-[#082c28] disabled:opacity-60"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                  <span>
+                    {compareAiLoading
+                      ? 'AI Strateji Hazırlıyor...'
+                      : 'Rakibi Nasıl Geçerim? (AI Öneri)'}
+                  </span>
+                </button>
+
+                {compareAdvice && (
+                  <div className="rounded-xl border border-emerald-200 bg-white p-3.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[#0B3B36]">AI Rekabet Özeti</span>
+                      <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-900">
+                        {compareAdvice.usedModel}
+                      </span>
+                    </div>
+                    <p className="text-xs font-medium text-zinc-800 leading-relaxed">
+                      {compareAdvice.headline}
+                    </p>
+                    <ul className="space-y-1.5">
+                      {compareAdvice.actions.map((act, i) => (
+                        <li
+                          key={i}
+                          className="rounded-lg bg-emerald-50/70 border border-emerald-100 px-2.5 py-1.5 text-[11px] text-emerald-950 leading-snug"
+                        >
+                          {i + 1}. {act}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* SETTINGS */}
+        {tab === 'settings' && (
+          <form onSubmit={saveSettings} className="space-y-3">
+            <div className="rounded-xl border border-zinc-200 bg-white p-4 space-y-3">
+              <div>
+                <h2 className="text-sm font-bold text-zinc-900">Yapay Zekâ &amp; Çalışma Modu</h2>
+                <p className="text-[11px] text-zinc-500 mt-0.5">
+                  ShopLens anahtarsız anında çalışır. İsterseniz kendi{' '}
+                  <strong>Google Gemini</strong> veya <strong>OpenAI</strong> API anahtarınızı
+                  girerek AI destekli analiz, SEO ve SSS özetini açabilirsiniz.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1 rounded-lg bg-zinc-100 p-1 text-[10px] font-bold">
+                {(
+                  [
+                    { id: 'local', label: 'Yerel' },
+                    { id: 'byok', label: 'Kendi AI' },
+                    { id: 'cloud', label: 'Bulut API' },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setAiMode(m.id);
+                      setByokTestResult(null);
+                    }}
+                    className={`rounded-md py-1.5 transition-colors ${
+                      aiMode === m.id
+                        ? 'bg-[#0B3B36] text-white shadow-2xs'
+                        : 'text-zinc-600 hover:text-zinc-900'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              {aiMode === 'local' && (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 text-[11px] text-emerald-900 leading-relaxed">
+                  <strong>Ücretsiz Yerel Mod aktif.</strong> Hiçbir API anahtarı veya sunucu
+                  gerekmeden 12 kategori kuralı, SEO taslağı, kâr hesabı, yorum analizi ve mağaza
+                  taraması doğrudan tarayıcınızda çalışır.
+                </div>
+              )}
+
+              {aiMode === 'byok' && (
+                <div className="space-y-3 pt-1">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-zinc-700 mb-1">
+                      AI Sağlayıcısı
+                    </label>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {(['gemini', 'openai'] as const).map((prov) => (
+                        <button
+                          key={prov}
+                          type="button"
+                          onClick={() => {
+                            setByokProvider(prov);
+                            setByokModel(getDefaultModel(prov));
+                            setByokTestResult(null);
+                          }}
+                          className={`rounded-lg border py-2 text-[11px] font-bold transition-colors ${
+                            byokProvider === prov
+                              ? 'border-[#0B3B36] bg-emerald-50 text-[#0B3B36]'
+                              : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50'
+                          }`}
+                        >
+                          {BYOK_PROVIDER_LABELS[prov]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-zinc-700">Model</label>
+                    <select
+                      value={byokModel}
+                      onChange={(e) => {
+                        setByokModel(e.target.value);
+                        setByokTestResult(null);
+                      }}
+                      className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs"
+                    >
+                      {BYOK_MODELS[byokProvider].map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-zinc-700">
+                      {BYOK_PROVIDER_LABELS[byokProvider]} API Anahtarı
+                    </label>
+                    <div className="relative mt-1">
+                      <input
+                        type={showByokKey ? 'text' : 'password'}
+                        value={byokApiKey}
+                        onChange={(e) => {
+                          setByokApiKey(e.target.value);
+                          setByokTestResult(null);
+                        }}
+                        placeholder={byokProvider === 'gemini' ? 'AIza...' : 'sk-...'}
+                        className="w-full rounded-lg border border-zinc-300 pl-3 pr-9 py-1.5 text-xs font-mono"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowByokKey((prev) => !prev)}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700"
+                        title={showByokKey ? 'Gizle' : 'Göster'}
+                      >
+                        {showByokKey ? (
+                          <EyeOff className="h-3.5 w-3.5" />
+                        ) : (
+                          <Eye className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    </div>
+                    <div className="mt-1 text-[10px] text-zinc-500">
+                      {byokProvider === 'gemini' ? (
+                        <>
+                          Anahtar:{' '}
+                          <a
+                            href="https://aistudio.google.com/apikey"
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[#0B3B36] underline font-medium"
+                          >
+                            aistudio.google.com/apikey
+                          </a>{' '}
+                          (kısıtlamasız / ücretsiz oluşturabilirsiniz)
+                        </>
+                      ) : (
+                        <>
+                          Anahtar:{' '}
+                          <a
+                            href="https://platform.openai.com/api-keys"
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[#0B3B36] underline font-medium"
+                          >
+                            platform.openai.com/api-keys
+                          </a>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleTestByok}
+                    disabled={testingByok || !byokApiKey.trim()}
+                    className="w-full rounded-lg border border-[#0B3B36] bg-white py-1.5 text-xs font-semibold text-[#0B3B36] hover:bg-emerald-50 disabled:opacity-50"
+                  >
+                    {testingByok ? 'Test Ediliyor...' : 'Bağlantıyı Test Et'}
+                  </button>
+
+                  {byokTestResult && (
+                    <div
+                      className={`rounded-lg border px-2.5 py-2 text-[11px] leading-relaxed break-words ${
+                        byokTestResult.ok
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                          : 'border-rose-200 bg-rose-50 text-rose-800'
+                      }`}
+                    >
+                      {byokTestResult.message}
+                    </div>
+                  )}
+
+                  <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-2.5 text-[10px] text-amber-900 leading-relaxed">
+                    <strong>Güvenlik Notu:</strong> API anahtarınız yalnızca bu tarayıcıda (
+                    <code>chrome.storage.local</code>) saklanır ve doğrudan{' '}
+                    {BYOK_PROVIDER_LABELS[byokProvider]} servisine gönderilir. Paylaşılan veya
+                    güvenmediğiniz bilgisayarlarda anahtarınızı kaydetmeyin.
+                  </div>
+                </div>
+              )}
+
+              {aiMode === 'cloud' && (
+                <div className="space-y-3 pt-1">
+                  <p className="text-[11px] text-zinc-500">
+                    ShopLens SaaS panelinden aldığınız bulut anahtarı ile merkezi geçmiş ve iade
+                    öğrenme profilini bağlayın.
+                  </p>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-zinc-700">
+                      API Adresi
+                    </label>
+                    <input
+                      type="url"
+                      value={apiUrl}
+                      onChange={(e) => setApiUrl(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-zinc-700">
+                      ShopLens API Anahtarı (X-API-Key)
+                    </label>
+                    <input
+                      type="password"
+                      value={apiKey}
+                      onChange={(e) => setApiKey(e.target.value)}
+                      placeholder="ik_live_..."
+                      className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-mono"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                className="w-full rounded-lg bg-[#0B3B36] py-2 text-xs font-semibold text-white hover:bg-[#082c28]"
+              >
+                Ayarları Kaydet
+              </button>
+              {savedNotice && (
+                <p className="text-xs text-emerald-700 font-semibold text-center">
+                  ✓ Ayarlar kaydedildi.
+                </p>
+              )}
+            </div>
+          </form>
+        )}
+
+        {/* HISTORY */}
+        {tab === 'history' && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xs font-bold text-zinc-700 uppercase tracking-wider">
+                Son Denetimler ({history.length})
+              </h2>
+              {history.length > 0 && (
+                <button
+                  type="button"
+                  onClick={clearHistory}
+                  className="inline-flex items-center gap-1 text-[11px] text-rose-600 hover:underline"
+                >
+                  <Trash2 className="h-3 w-3" /> Temizle
+                </button>
+              )}
+            </div>
+            {history.length === 0 ? (
+              <div className="rounded-xl border border-zinc-200 bg-white p-6 text-center text-xs text-zinc-500">
+                Henüz denetim geçmişi yok.
+              </div>
+            ) : (
+              history.map((h) => (
+                <div
+                  key={h.id}
+                  className="rounded-xl border border-zinc-200 bg-white p-3 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-zinc-900 truncate">{h.title}</div>
+                    <div className="text-[10px] text-zinc-400 mt-0.5">
+                      {new Date(h.auditedAt).toLocaleString('tr-TR')} • SEO {h.seoScore}/100 •{' '}
+                      {h.findingCount} bulgu
+                    </div>
+                  </div>
+                  <QualityScoreBadge score={h.score} showLabel={false} />
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {/* STORE SCAN */}
+        {tab === 'store' && (
+          <div className="space-y-3">
+            <button
+              type="button"
+              onClick={handleScanStorePage}
+              disabled={storeScanning}
+              className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#0B3B36] py-2.5 text-xs font-semibold text-white hover:bg-[#082c28] disabled:opacity-60"
+            >
+              <Store className="h-4 w-4" />
+              <span>
+                {storeScanning ? 'Mağaza Ürünleri Okunuyor...' : 'Sayfadaki Mağaza Ürünlerini Tara'}
+              </span>
+            </button>
+
+            {storeUrlInfo && (
+              <div className="flex items-center justify-between gap-2 rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-[11px] text-emerald-900">
+                <span className="truncate">
+                  Taranan: <strong>{storeUrlInfo}</strong> ({storeCards.length} ürün)
+                </span>
+                {storeCards.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleExportStoreCsv}
+                    className="shrink-0 inline-flex items-center gap-1 rounded-md bg-[#0B3B36] px-2 py-1 text-[10px] font-bold text-white hover:bg-[#082c28]"
+                  >
+                    <Download className="h-3 w-3" />
+                    Excel
+                  </button>
+                )}
+              </div>
+            )}
+
+            {storeMin !== null && storeMax !== null && storeAvg !== null && (
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 py-2 px-1">
+                  <div className="text-[9px] font-semibold text-emerald-800 uppercase">En Düşük</div>
+                  <div className="font-mono text-xs font-extrabold text-emerald-950 mt-0.5">
+                    {storeMin.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
+                  </div>
+                </div>
+                <div className="rounded-xl border border-zinc-200 bg-white py-2 px-1">
+                  <div className="text-[9px] font-semibold text-zinc-500 uppercase">Ortalama</div>
+                  <div className="font-mono text-xs font-extrabold text-zinc-900 mt-0.5">
+                    {storeAvg.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
+                  </div>
+                </div>
+                <div className="rounded-xl border border-amber-200 bg-amber-50 py-2 px-1">
+                  <div className="text-[9px] font-semibold text-amber-800 uppercase">En Yüksek</div>
+                  <div className="font-mono text-xs font-extrabold text-amber-950 mt-0.5">
+                    {storeMax.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2">
+              {storeCards.map((card, i) => (
+                <div
+                  key={`${card.title}-${i}`}
+                  className="rounded-xl border border-zinc-200 bg-white p-3 space-y-1.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {card.brand && (
+                          <span className="text-[10px] font-bold text-emerald-800">
+                            {card.brand}
+                          </span>
+                        )}
+                        {card.priceTry !== undefined && (
+                          <span className="rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-900">
+                            {card.priceTry.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} TL
+                          </span>
+                        )}
+                        {card.rating !== undefined && (
+                          <span className="text-[10px] font-mono font-semibold text-amber-700">
+                            ★ {card.rating.toFixed(1)}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs font-semibold text-zinc-900 line-clamp-2">
+                        {card.title}
+                      </div>
+                    </div>
+                    <QualityScoreBadge score={card.quickScore} showLabel={false} />
+                  </div>
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className={card.issue ? 'text-amber-700 font-medium' : 'text-emerald-700'}>
+                      {card.issue ?? 'Ön kontrol temiz — detay için ürünü açın'}
+                    </span>
+                    {card.productUrl && (
+                      <a
+                        href={card.productUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-0.5 text-[#0B3B36] font-semibold hover:underline shrink-0"
+                      >
+                        Aç <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* MAIN PRODUCT AUDIT + SEO + IMAGE RESOLUTION AUDIT */}
+        {tab === 'audit' && (
+          <>
+            <button
+              type="button"
+              onClick={handleAuditPage}
+              disabled={loading}
+              className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#0B3B36] py-3 text-sm font-semibold text-white shadow-xs hover:bg-[#082c28] disabled:opacity-60"
+            >
+              <ScanSearch className="h-4 w-4" />
+              <span>{loading ? 'Sayfa Analiz Ediliyor...' : 'Bu Ürünü Denetle'}</span>
+            </button>
+
+            {/* Quick-Action Welcome Cards when no product has been scanned yet */}
+            {!extracted && !loading && (
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setTab('profit')}
+                  className="rounded-xl border border-zinc-200 bg-white p-3 text-left hover:border-[#0B3B36] transition-colors space-y-1"
+                >
+                  <Calculator className="h-4 w-4 text-emerald-700" />
+                  <div className="text-xs font-bold text-zinc-900">Kâr &amp; İade Hesapla</div>
+                  <div className="text-[10px] text-zinc-500">Komisyon, net kâr &amp; başabaş</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('reviews')}
+                  className="rounded-xl border border-zinc-200 bg-white p-3 text-left hover:border-[#0B3B36] transition-colors space-y-1"
+                >
+                  <MessageSquareText className="h-4 w-4 text-sky-700" />
+                  <div className="text-xs font-bold text-zinc-900">Yorum Madencisi</div>
+                  <div className="text-[10px] text-zinc-500">Şikâyetlerden hazır SSS üret</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('store')}
+                  className="rounded-xl border border-zinc-200 bg-white p-3 text-left hover:border-[#0B3B36] transition-colors space-y-1"
+                >
+                  <Store className="h-4 w-4 text-amber-700" />
+                  <div className="text-xs font-bold text-zinc-900">Mağaza Tara</div>
+                  <div className="text-[10px] text-zinc-500">60 ürüne kadar hızlı kontrol</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('compare')}
+                  className="rounded-xl border border-zinc-200 bg-white p-3 text-left hover:border-[#0B3B36] transition-colors space-y-1"
+                >
+                  <GitCompare className="h-4 w-4 text-rose-700" />
+                  <div className="text-xs font-bold text-zinc-900">Rakip Kıyasla</div>
+                  <div className="text-[10px] text-zinc-500">2 ilanı yan yana karşılaştır</div>
+                </button>
+              </div>
+            )}
+
+            {modeNote && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[11px] text-emerald-900">
+                {modeNote}
+              </div>
+            )}
+
+            {warnings.length > 0 && (
+              <div className="rounded-xl border border-amber-200 bg-white p-3 space-y-2">
+                <div className="text-xs font-bold text-amber-800">
+                  Bazı alanlar okunamadı — elle tamamlayıp yeniden denetleyebilirsiniz:
+                </div>
+                <input
+                  type="text"
+                  value={manualTitle}
+                  onChange={(e) => setManualTitle(e.target.value)}
+                  placeholder="Ürün başlığı"
+                  className="w-full rounded-lg border border-zinc-300 px-2.5 py-1.5 text-xs"
+                />
+                <textarea
+                  rows={3}
+                  value={manualDesc}
+                  onChange={(e) => setManualDesc(e.target.value)}
+                  placeholder="Ürün açıklaması"
+                  className="w-full rounded-lg border border-zinc-300 px-2.5 py-1.5 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={handleManualReaudit}
+                  className="w-full rounded-lg bg-zinc-900 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800"
+                >
+                  Elle Tamamlanan Bilgiyle Yeniden Denetle
+                </button>
+              </div>
+            )}
+
+            {extracted && score !== null && (
+              <div className="space-y-3">
+                <div className="rounded-xl border border-zinc-200 bg-white p-3.5 space-y-2.5">
+                  <h2 className="text-xs font-bold text-zinc-900 line-clamp-2">
+                    {extracted.product.title}
+                  </h2>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="rounded-lg border border-zinc-200 bg-[#FAFAF9] p-2">
+                      <div className="text-[10px] font-medium text-zinc-500">İade / Kalite</div>
+                      <div className="mt-1">
+                        <QualityScoreBadge score={score} showLabel={false} />
+                      </div>
+                    </div>
+                    {seoPkg && (
+                      <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-2">
+                        <div className="text-[10px] font-medium text-emerald-800">
+                          SEO &amp; Satış
+                        </div>
+                        <div className="mt-1 font-mono text-sm font-extrabold text-[#0B3B36]">
+                          {seoPkg.seoScore}/100
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-zinc-500">
+                    <span className="rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 font-semibold text-emerald-900">
+                      {pageExtras?.platformLabel || MARKETPLACE_DISPLAY_LABELS[extracted.marketplace]}
+                    </span>
+                    {improvedDraft && (
+                      <span className="rounded bg-sky-50 border border-sky-200 px-1.5 py-0.5 font-semibold text-sky-900">
+                        {improvedDraft.sectorLabel}
+                      </span>
+                    )}
+                    {pageExtras?.priceTry && (
+                      <span className="rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 font-mono font-semibold text-amber-900">
+                        {pageExtras.priceTry.toLocaleString('tr-TR')}{' '}
+                        {pageExtras.currency === 'TRY' ? 'TL' : pageExtras.currency}
+                      </span>
+                    )}
+                    {pageExtras?.rating !== undefined && (
+                      <span className="rounded bg-zinc-100 border border-zinc-200 px-1.5 py-0.5 font-mono font-semibold text-zinc-800">
+                        ★ {pageExtras.rating.toFixed(1)}
+                        {pageExtras.reviewCount ? ` (${pageExtras.reviewCount})` : ''}
+                      </span>
+                    )}
+                    {pageExtras?.inStock === false && (
+                      <span className="rounded bg-rose-100 border border-rose-200 px-1.5 py-0.5 font-semibold text-rose-800">
+                        Tükendi
+                      </span>
+                    )}
+                  </div>
+
+                  {/* 5 Sub-tabs: Check-Up | Hata | SEO | Görsel | Piyasa */}
+                  <div className="grid grid-cols-5 gap-1 rounded-lg bg-zinc-100 p-1">
+                    <button
+                      type="button"
+                      onClick={() => setAuditSubTab('checkup')}
+                      className={`rounded-md py-1.5 text-[9.5px] font-bold transition-colors ${
+                        auditSubTab === 'checkup'
+                          ? 'bg-[#0B3B36] text-white shadow-2xs'
+                          : 'text-zinc-600'
+                      }`}
+                    >
+                      Rapor
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAuditSubTab('risk')}
+                      className={`rounded-md py-1.5 text-[9.5px] font-bold transition-colors ${
+                        auditSubTab === 'risk' ? 'bg-white text-zinc-900 shadow-2xs' : 'text-zinc-600'
+                      }`}
+                    >
+                      Hata ({findings.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAuditSubTab('seo')}
+                      className={`rounded-md py-1.5 text-[9.5px] font-bold transition-colors ${
+                        auditSubTab === 'seo'
+                          ? 'bg-emerald-700 text-white shadow-2xs'
+                          : 'text-zinc-600'
+                      }`}
+                    >
+                      SEO
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAuditSubTab('images')}
+                      className={`rounded-md py-1.5 text-[9.5px] font-bold transition-colors ${
+                        auditSubTab === 'images'
+                          ? 'bg-sky-700 text-white shadow-2xs'
+                          : 'text-zinc-600'
+                      }`}
+                    >
+                      Görsel ({imageAudits.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAuditSubTab('market')}
+                      className={`rounded-md py-1.5 text-[9.5px] font-bold transition-colors ${
+                        auditSubTab === 'market'
+                          ? 'bg-amber-600 text-white shadow-2xs'
+                          : 'text-zinc-600'
+                      }`}
+                    >
+                      Piyasa
+                    </button>
+                  </div>
+                </div>
+
+                {/* MARKET PRICES: Other Sellers + Similar Products + Cross-Marketplace Links */}
+                {auditSubTab === 'market' && (
+                  <div className="space-y-3">
+                    {marketMin !== null && marketMax !== null && marketAvg !== null ? (
+                      <div className="rounded-xl border border-zinc-200 bg-white p-3.5 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="text-xs font-bold text-zinc-900">
+                            Piyasa Fiyat Aralığı ({marketPrices.length} teklif)
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleExportMarketCsv}
+                            className="shrink-0 inline-flex items-center gap-1 rounded-md bg-[#0B3B36] px-2 py-1 text-[10px] font-bold text-white hover:bg-[#082c28]"
+                          >
+                            <Download className="h-3 w-3" />
+                            Excel
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 text-center">
+                          <div className="rounded-lg border border-emerald-200 bg-emerald-50 py-2 px-1">
+                            <div className="text-[9px] font-semibold text-emerald-800 uppercase">
+                              En Düşük
+                            </div>
+                            <div className="font-mono text-xs font-extrabold text-emerald-950 mt-0.5">
+                              {marketMin.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
+                            </div>
+                          </div>
+                          <div className="rounded-lg border border-zinc-200 bg-zinc-50 py-2 px-1">
+                            <div className="text-[9px] font-semibold text-zinc-500 uppercase">
+                              Ortalama
+                            </div>
+                            <div className="font-mono text-xs font-extrabold text-zinc-900 mt-0.5">
+                              {marketAvg.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
+                            </div>
+                          </div>
+                          <div className="rounded-lg border border-amber-200 bg-amber-50 py-2 px-1">
+                            <div className="text-[9px] font-semibold text-amber-800 uppercase">
+                              En Yüksek
+                            </div>
+                            <div className="font-mono text-xs font-extrabold text-amber-950 mt-0.5">
+                              {marketMax.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
+                            </div>
+                          </div>
+                        </div>
+                        {pageExtras?.priceTry && (
+                          <div className="rounded-lg bg-zinc-50 border border-zinc-200 px-2.5 py-1.5 text-[11px] text-zinc-700">
+                            Bu ürün (<strong>{pageExtras.priceTry.toLocaleString('tr-TR')} TL</strong>):{' '}
+                            {(() => {
+                              const diffPct = Math.round(
+                                ((pageExtras.priceTry - marketAvg) / marketAvg) * 100,
+                              );
+                              if (Math.abs(diffPct) < 2) {
+                                return <strong className="text-zinc-900">piyasa ortalamasında.</strong>;
+                              }
+                              return diffPct > 0 ? (
+                                <strong className="text-rose-700">
+                                  ortalamanın %{diffPct} üzerinde.
+                                </strong>
+                              ) : (
+                                <strong className="text-emerald-700">
+                                  ortalamanın %{Math.abs(diffPct)} altında.
+                                </strong>
+                              );
+                            })()}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-[11px] text-amber-900 leading-relaxed">
+                        Bu ürün sayfasında görünür başka satıcı veya benzer ürün fiyatı
+                        okunamadı. Aşağıdaki pazaryeri butonlarından arama sayfasını açıp{' '}
+                        <strong>Mağaza</strong> sekmesinde tarayarak{' '}
+                        <strong>En Düşük / Ortalama / En Yüksek</strong> fiyatları anında
+                        çıkarabilirsiniz.
+                      </div>
+                    )}
+
+                    {otherSellers.length > 0 && (
+                      <div className="rounded-xl border border-zinc-200 bg-white p-3 space-y-2">
+                        <div className="text-xs font-bold text-[#0B3B36]">
+                          Aynı Ürünü Satan Diğer Mağazalar ({otherSellers.length})
+                        </div>
+                        <div className="space-y-1.5">
+                          {otherSellers.map((s, i) => (
+                            <div
+                              key={`${s.sellerName}-${i}`}
+                              className="flex items-center justify-between gap-2 rounded-lg border border-zinc-100 bg-[#FAFAF9] px-2.5 py-2 text-[11px]"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-bold text-zinc-900 truncate">
+                                  {s.sellerName}
+                                </div>
+                                {s.rating !== undefined && (
+                                  <div className="text-[10px] text-amber-700 font-mono">
+                                    Satıcı puanı: {s.rating.toFixed(1)}
+                                  </div>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="font-mono font-extrabold text-[#0B3B36]">
+                                  {s.priceTry.toLocaleString('tr-TR', { maximumFractionDigits: 2 })}{' '}
+                                  TL
+                                </span>
+                                {s.url && (
+                                  <a
+                                    href={s.url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="text-zinc-500 hover:text-[#0B3B36]"
+                                    title="Mağaza teklifini aç"
+                                  >
+                                    <ExternalLink className="h-3.5 w-3.5" />
+                                  </a>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {similarProducts.length > 0 && (
+                      <div className="rounded-xl border border-zinc-200 bg-white p-3 space-y-2">
+                        <div className="text-xs font-bold text-zinc-900">
+                          Benzer Ürün Fiyatları ({similarProducts.length})
+                        </div>
+                        <div className="space-y-1.5 max-h-60 overflow-y-auto">
+                          {similarProducts.map((p, i) => (
+                            <div
+                              key={`${p.title}-${i}`}
+                              className="flex items-center justify-between gap-2 rounded-lg border border-zinc-100 bg-[#FAFAF9] px-2.5 py-2 text-[11px]"
+                            >
+                              <div className="min-w-0">
+                                {p.brand && (
+                                  <div className="text-[9.5px] font-bold text-emerald-800 truncate">
+                                    {p.brand}
+                                  </div>
+                                )}
+                                <div className="font-medium text-zinc-900 line-clamp-1">
+                                  {p.title}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="font-mono font-bold text-zinc-900">
+                                  {p.priceTry.toLocaleString('tr-TR', { maximumFractionDigits: 0 })}{' '}
+                                  TL
+                                </span>
+                                {p.url && (
+                                  <a
+                                    href={p.url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="text-zinc-500 hover:text-[#0B3B36]"
+                                    title="Benzer ürünü aç"
+                                  >
+                                    <ExternalLink className="h-3.5 w-3.5" />
+                                  </a>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {encodedQuery && (
+                      <div className="rounded-xl border border-zinc-200 bg-white p-3 space-y-2">
+                        <div className="text-[11px] font-bold text-zinc-900">
+                          Diğer Pazaryerlerinde Tek Tıkla Ara
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5 text-[10px] font-semibold">
+                          {[
+                            {
+                              label: 'Trendyol',
+                              url: `https://www.trendyol.com/sr?q=${encodedQuery}`,
+                            },
+                            {
+                              label: 'Hepsiburada',
+                              url: `https://www.hepsiburada.com/ara?q=${encodedQuery}`,
+                            },
+                            { label: 'N11', url: `https://www.n11.com/arama?q=${encodedQuery}` },
+                            {
+                              label: 'Amazon TR',
+                              url: `https://www.amazon.com.tr/s?k=${encodedQuery}`,
+                            },
+                            {
+                              label: 'Akakçe (Fiyat Kıyas)',
+                              url: `https://www.akakce.com/arama/?q=${encodedQuery}`,
+                              full: true,
+                            },
+                          ].map((lnk) => (
+                            <a
+                              key={lnk.label}
+                              href={lnk.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className={`inline-flex items-center justify-between gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-zinc-800 hover:border-[#0B3B36] hover:bg-emerald-50 transition-colors ${
+                                'full' in lnk && lnk.full ? 'col-span-2' : ''
+                              }`}
+                            >
+                              <span>{lnk.label}</span>
+                              <ExternalLink className="h-3 w-3 text-zinc-500" />
+                            </a>
+                          ))}
+                        </div>
+                        <p className="text-[9.5px] text-zinc-400">
+                          İpucu: Açılan arama sayfasında <strong>Mağaza</strong> sekmesine basıp
+                          tüm ilanların en düşük, ortalama ve en yüksek fiyatını görün.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* PRODUCT CHECK-UP SCORECARD & VERIFIED RAW DATA */}
+                {auditSubTab === 'checkup' && (
+                  <div className="space-y-2.5">
+                    <div className="rounded-xl border border-zinc-200 bg-white p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-bold text-zinc-900">
+                            Ürün Sağlık Raporu (Check-Up)
+                          </div>
+                          <div className="text-[10px] text-zinc-500">
+                            Veri kaynağı:{' '}
+                            {pageExtras?.dataSources?.length
+                              ? pageExtras.dataSources.join(' • ')
+                              : 'DOM'}
+                          </div>
+                        </div>
+                        <span
+                          className={`rounded-lg px-2.5 py-1 font-mono text-xs font-extrabold ${
+                            checkupScore >= 80
+                              ? 'bg-emerald-100 text-emerald-900'
+                              : checkupScore >= 55
+                                ? 'bg-amber-100 text-amber-900'
+                                : 'bg-rose-100 text-rose-900'
+                          }`}
+                        >
+                          %{checkupScore}
+                        </span>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        {checkupItems.map((item) => (
+                          <div
+                            key={item.label}
+                            className={`flex items-start justify-between gap-2 rounded-lg border px-2.5 py-2 text-[11px] ${
+                              item.status === 'ok'
+                                ? 'border-emerald-200/80 bg-emerald-50/40'
+                                : item.status === 'warn'
+                                  ? 'border-amber-200/80 bg-amber-50/50'
+                                  : 'border-rose-200/80 bg-rose-50/50'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="font-bold text-zinc-900">{item.label}</div>
+                              <div className="text-[10px] text-zinc-600 leading-snug">
+                                {item.detail}
+                              </div>
+                            </div>
+                            <span
+                              className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold ${
+                                item.status === 'ok'
+                                  ? 'bg-emerald-200/80 text-emerald-950'
+                                  : item.status === 'warn'
+                                    ? 'bg-amber-200/80 text-amber-950'
+                                    : 'bg-rose-200/80 text-rose-950'
+                              }`}
+                            >
+                              {item.status === 'ok'
+                                ? 'TAMAM'
+                                : item.status === 'warn'
+                                  ? 'GELİŞTİR'
+                                  : 'EKSİK'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleExportCheckupCsv}
+                      className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-[#0B3B36] bg-white py-2 text-[11px] font-bold text-[#0B3B36] hover:bg-emerald-50"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>Check-Up Raporunu Excel / CSV İndir</span>
+                    </button>
+
+                    <details className="rounded-xl border border-zinc-200 bg-white p-3">
+                      <summary className="cursor-pointer text-[11px] font-bold text-zinc-700">
+                        Okunan Ham Verileri Doğrula ({Object.keys(extracted.product.attributes).length} özellik • {extracted.product.images.length} görsel)
+                      </summary>
+                      <div className="mt-2.5 space-y-1.5 text-[10px] text-zinc-600 leading-relaxed">
+                        <div>
+                          <strong className="text-zinc-900">Platform:</strong>{' '}
+                          {pageExtras?.platformLabel || MARKETPLACE_DISPLAY_LABELS[extracted.marketplace]}
+                        </div>
+                        <div>
+                          <strong className="text-zinc-900">Başlık:</strong> {extracted.product.title}
+                        </div>
+                        <div>
+                          <strong className="text-zinc-900">Marka:</strong>{' '}
+                          {extracted.product.brand || 'Tespit edilemedi'}
+                        </div>
+                        <div>
+                          <strong className="text-zinc-900">Kategori:</strong>{' '}
+                          {extracted.product.category || 'Tespit edilemedi'}
+                        </div>
+                        {pageExtras?.sku && (
+                          <div>
+                            <strong className="text-zinc-900">SKU / Barkod:</strong> {pageExtras.sku}
+                          </div>
+                        )}
+                        <div>
+                          <strong className="text-zinc-900">Açıklama:</strong>{' '}
+                          {extracted.product.description
+                            ? `${extracted.product.description.slice(0, 180)}${extracted.product.description.length > 180 ? '…' : ''}`
+                            : 'Boş / okunamadı'}
+                        </div>
+                        <div>
+                          <strong className="text-zinc-900">Varyant / Görsel:</strong>{' '}
+                          {extracted.product.variants.length} varyant • {extracted.product.images.length} görsel
+                        </div>
+                        {Object.keys(extracted.product.attributes).length > 0 && (
+                          <div className="pt-1 border-t border-zinc-100">
+                            <strong className="text-zinc-900 block mb-1">Okunan Özellikler:</strong>
+                            <ul className="space-y-0.5 max-h-32 overflow-y-auto">
+                              {Object.entries(extracted.product.attributes)
+                                .slice(0, 15)
+                                .map(([k, v]) => (
+                                  <li key={k}>
+                                    • <strong>{k}:</strong> {String(v)}
+                                  </li>
+                                ))}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    </details>
+                  </div>
+                )}
+
+                {/* MODULE 3: IMAGE RESOLUTION AUDITOR + GEMINI/OPENAI VISION AI */}
+                {auditSubTab === 'images' && (
+                  <div className="space-y-2.5">
+                    {imageAudits.length > 0 && (
+                      <div className="space-y-2">
+                        <button
+                          type="button"
+                          onClick={handleRunVisionAudit}
+                          disabled={visionLoading}
+                          className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#0B3B36] py-2.5 text-xs font-semibold text-white hover:bg-[#082c28] disabled:opacity-60"
+                        >
+                          <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                          <span>
+                            {visionLoading
+                              ? 'Görseller AI ile İnceleniyor...'
+                              : 'Görselleri AI ile Kontrol Et (Renk & Etiket OCR)'}
+                          </span>
+                        </button>
+
+                        {visionError && (
+                          <div className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-900">
+                            {visionError}
+                          </div>
+                        )}
+
+                        {visionResult && (
+                          <div className="rounded-xl border border-emerald-200 bg-white p-3 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-[#0B3B36]">
+                                Vision AI İncelemesi ({visionResult.inspectedCount} görsel)
+                              </span>
+                              <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-900">
+                                {visionResult.usedModel}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-zinc-700 leading-relaxed">
+                              {visionResult.summary}
+                            </p>
+                            {visionResult.findings.map((vf, idx) => (
+                              <div
+                                key={`${vf.title}-${idx}`}
+                                className={`rounded-lg border px-2.5 py-2 text-[11px] space-y-0.5 ${
+                                  vf.status === 'MISMATCH'
+                                    ? 'border-rose-200 bg-rose-50/70'
+                                    : vf.status === 'WARNING'
+                                      ? 'border-amber-200 bg-amber-50/60'
+                                      : 'border-emerald-200 bg-emerald-50/50'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-bold text-zinc-900">
+                                    Görsel #{vf.imageIndex}: {vf.title}
+                                  </span>
+                                  <span
+                                    className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold ${
+                                      vf.status === 'MISMATCH'
+                                        ? 'bg-rose-200 text-rose-950'
+                                        : vf.status === 'WARNING'
+                                          ? 'bg-amber-200 text-amber-950'
+                                          : 'bg-emerald-200 text-emerald-950'
+                                    }`}
+                                  >
+                                    {vf.status === 'MISMATCH'
+                                      ? 'ÇELİŞKİ'
+                                      : vf.status === 'WARNING'
+                                        ? 'DOĞRULA'
+                                        : 'UYGUN'}
+                                  </span>
+                                </div>
+                                <div className="text-[10px] text-zinc-700 leading-snug">
+                                  {vf.detail}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {imageAudits.length === 0 ? (
+                      <div className="rounded-xl border border-zinc-200 bg-white p-4 text-xs text-zinc-500 text-center">
+                        Sayfada analiz edilebilir ürün görseli bulunamadı.
+                      </div>
+                    ) : (
+                      imageAudits.map((img, i) => (
+                        <div
+                          key={`${img.url}-${i}`}
+                          className="rounded-xl border border-zinc-200 bg-white p-2.5 flex items-center gap-3"
+                        >
+                          <img
+                            src={img.url}
+                            alt={`Görsel ${i + 1}`}
+                            className="h-12 w-12 rounded-lg object-cover border border-zinc-200 shrink-0"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-xs font-bold text-zinc-900 flex items-center gap-1">
+                                <ImageIcon className="h-3 w-3 text-zinc-400" />
+                                Görsel #{i + 1}
+                              </span>
+                              <span
+                                className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                                  img.status === 'HD'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : img.status === 'LOW_RES'
+                                      ? 'bg-rose-100 text-rose-800'
+                                      : 'bg-zinc-100 text-zinc-600'
+                                }`}
+                              >
+                                {img.width > 0 ? `${img.width}×${img.height}px` : 'Ölçülmedi'}
+                              </span>
+                            </div>
+                            <p className="text-[10px] text-zinc-500 mt-0.5">{img.note}</p>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+
+                {auditSubTab === 'seo' && seoPkg && (
+                  <div className="space-y-3">
+                    <div className="rounded-xl border border-zinc-200 bg-white p-3.5 space-y-2.5">
+                      <div className="text-xs font-bold text-[#0B3B36]">
+                        3 Yüksek Tıklamalı SEO Başlığı
+                      </div>
+                      {seoPkg.suggestedTitles.map((t, idx) => (
+                        <div
+                          key={t.angle}
+                          className="rounded-lg border border-zinc-200 bg-[#FAFAF9] p-2.5 space-y-1"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-semibold text-zinc-500">
+                              {t.angle} ({t.charCount} krk)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => copyWithFeedback(t.title, `t-${idx}`)}
+                              className="inline-flex items-center gap-1 rounded bg-white border border-zinc-200 px-2 py-0.5 text-[10px] font-semibold text-zinc-800 hover:bg-zinc-100"
+                            >
+                              {copiedKey === `t-${idx}` ? (
+                                <Check className="h-3 w-3 text-emerald-600" />
+                              ) : (
+                                <Copy className="h-3 w-3" />
+                              )}
+                              <span>{copiedKey === `t-${idx}` ? 'Kopyalandı' : 'Kopyala'}</span>
+                            </button>
+                          </div>
+                          <div className="text-xs font-semibold text-zinc-900">{t.title}</div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="rounded-xl bg-[#0B3B36] text-white p-3.5 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-emerald-300">
+                          Satış Odaklı SEO Açıklaması
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => copyWithFeedback(seoPkg.salesDescription, 'seo-desc')}
+                          className="inline-flex items-center gap-1 rounded bg-white px-2.5 py-1 text-[10px] font-bold text-[#0B3B36]"
+                        >
+                          {copiedKey === 'seo-desc' ? (
+                            <Check className="h-3 w-3 text-emerald-600" />
+                          ) : (
+                            <Copy className="h-3 w-3" />
+                          )}
+                          <span>{copiedKey === 'seo-desc' ? 'Kopyalandı' : 'Kopyala'}</span>
+                        </button>
+                      </div>
+                      <pre className="whitespace-pre-wrap font-sans text-[11px] text-emerald-50/95 leading-relaxed max-h-56 overflow-y-auto">
+                        {seoPkg.salesDescription}
+                      </pre>
+                    </div>
+
+                    <div className="rounded-xl border border-zinc-200 bg-white p-3.5 space-y-2">
+                      <div className="text-xs font-bold text-zinc-900">Hedef SEO Anahtar Kelimeler</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {seoPkg.keywords.map((kw) => (
+                          <span
+                            key={kw}
+                            className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-900"
+                          >
+                            {kw}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {auditSubTab === 'risk' && (
+                  <>
+                    {improvedDraft && findings.length > 0 && (
+                      <div className="rounded-xl border border-[#0B3B36]/30 bg-[#0B3B36] text-white p-3.5 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-emerald-300">
+                            Tam İyileştirilmiş İlan Metni
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              copyWithFeedback(improvedDraft.improvedDescription, 'draft')
+                            }
+                            className="inline-flex items-center gap-1 rounded-md bg-white px-2.5 py-1 text-[10px] font-bold text-[#0B3B36]"
+                          >
+                            {copiedKey === 'draft' ? (
+                              <Check className="h-3 w-3 text-emerald-600" />
+                            ) : (
+                              <Copy className="h-3 w-3" />
+                            )}
+                            <span>{copiedKey === 'draft' ? 'Kopyalandı' : 'Tümünü Kopyala'}</span>
+                          </button>
+                        </div>
+                        <pre className="whitespace-pre-wrap font-sans text-[11px] text-emerald-50/90 leading-relaxed max-h-40 overflow-y-auto">
+                          {improvedDraft.improvedDescription}
+                        </pre>
+                      </div>
+                    )}
+
+                    {findings.length === 0 ? (
+                      <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-800 font-medium">
+                        Kritik bir tutarsızlık tespit edilmedi. İlan yayına hazır görünüyor.
+                      </div>
+                    ) : (
+                      findings.map((f, idx) => (
+                        <div
+                          key={`${f.name}-${idx}`}
+                          className="rounded-xl border border-zinc-200 bg-white p-3.5 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-zinc-900">{f.name}</span>
+                            <SeverityBadge
+                              severity={f.severity}
+                              requiresVerification={f.requiresVerification}
+                            />
+                          </div>
+                          <div className="flex items-center gap-1.5 text-[10px] text-emerald-800 font-semibold">
+                            <span>{AUDIT_CATEGORY_LABELS[f.category]}</span>
+                            {f.isAi && (
+                              <span className="inline-flex items-center gap-0.5 rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-900">
+                                <Sparkles className="h-2.5 w-2.5" />
+                                AI
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-zinc-600 leading-relaxed">{f.description}</p>
+                          <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-2.5 space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <span className="font-mono text-[9px] font-bold uppercase text-emerald-800">
+                                Hazır Düzeltme Metni
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => copyWithFeedback(f.copyText, `f-${idx}`)}
+                                className="inline-flex items-center gap-1 rounded bg-white border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-900 hover:bg-emerald-100"
+                              >
+                                {copiedKey === `f-${idx}` ? (
+                                  <Check className="h-3 w-3 text-emerald-600" />
+                                ) : (
+                                  <Copy className="h-3 w-3" />
+                                )}
+                                <span>{copiedKey === `f-${idx}` ? 'Kopyalandı' : 'Kopyala'}</span>
+                              </button>
+                            </div>
+                            <p className="text-[11px] text-zinc-900 leading-relaxed">
+                              {f.copyText}
+                            </p>
+                          </div>
+                        </div>
+                      ))
+                    )}
+
+                    {disclaimer && (
+                      <p className="text-[10px] text-zinc-400 leading-relaxed">{disclaimer}</p>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </main>
+    </div>
+  );
+}
