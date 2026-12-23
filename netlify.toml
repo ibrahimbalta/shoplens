@@ -1,7 +1,7 @@
 "$schema" = "https://open-api.netlify.com/netlify.schema.json"
 
 [build]
-  command = "pnpm --filter @shoplens/web exec node node_modules/next/dist/bin/next build"
+  command = "cd apps/web && node node_modules/next/dist/bin/next build"
   publish = "apps/web/out"
 
 [build.environment]
