@@ -6,9 +6,9 @@
  *   NEXT_PUBLIC_SHOPIER_STORE_URL=https://www.shopier.com/magazaadiniz
  */
 export const SHOPIER_CONFIG = {
-  storeUrl: process.env.NEXT_PUBLIC_SHOPIER_STORE_URL || 'https://www.shopier.com/',
-  proUrl: process.env.NEXT_PUBLIC_SHOPIER_PRO_URL || '',
-  teamUrl: process.env.NEXT_PUBLIC_SHOPIER_TEAM_URL || '',
+  storeUrl: process.env.NEXT_PUBLIC_SHOPIER_STORE_URL || 'https://www.shopier.com/chirmo',
+  proUrl: process.env.NEXT_PUBLIC_SHOPIER_PRO_URL || 'https://www.shopier.com/chirmo/54581263',
+  teamUrl: process.env.NEXT_PUBLIC_SHOPIER_TEAM_URL || 'https://www.shopier.com/chirmo/54581386',
 };
 
 export function getShopierCheckoutUrl(plan: 'pro' | 'team'): {
