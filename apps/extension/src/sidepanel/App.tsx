@@ -78,9 +78,19 @@ const MARKETPLACE_DISPLAY_LABELS: Record<MarketplaceType, string> = {
   TRENDYOL: 'Trendyol',
   HEPSIBURADA: 'Hepsiburada',
   N11: 'N11',
-  AMAZON_TR: 'Amazon TR',
+  AMAZON_TR: 'Amazon',
+  ETSY: 'Etsy',
   CUSTOM: 'Özel Mağaza',
 };
+
+function formatCurrencyLabel(code?: string): string {
+  const norm = (code || 'TRY').toUpperCase();
+  if (norm === 'TRY') return 'TL';
+  if (norm === 'USD') return '$';
+  if (norm === 'EUR') return '€';
+  if (norm === 'GBP') return '£';
+  return norm;
+}
 
 interface LocalHistoryItem {
   id: string;
@@ -1085,7 +1095,7 @@ export function App() {
             label: 'Fiyat & Stok Bilgisi',
             detail: [
               pageExtras?.priceTry
-                ? `${pageExtras.priceTry.toLocaleString('tr-TR')} ${pageExtras.currency === 'TRY' ? 'TL' : pageExtras.currency}`
+                ? `${pageExtras.priceTry.toLocaleString('tr-TR')} ${formatCurrencyLabel(pageExtras.currency)}`
                 : 'Fiyat okunamadı',
               pageExtras?.inStock === true
                 ? 'Stokta'
@@ -2357,7 +2367,7 @@ export function App() {
                     {pageExtras?.priceTry && (
                       <span className="rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 font-mono font-semibold text-amber-900">
                         {pageExtras.priceTry.toLocaleString('tr-TR')}{' '}
-                        {pageExtras.currency === 'TRY' ? 'TL' : pageExtras.currency}
+                        {formatCurrencyLabel(pageExtras.currency)}
                       </span>
                     )}
                     {pageExtras?.rating !== undefined && (
@@ -2490,7 +2500,8 @@ export function App() {
                               En Düşük
                             </div>
                             <div className="font-mono text-xs font-extrabold text-emerald-950 mt-0.5">
-                              {marketMin.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
+                              {marketMin.toLocaleString('tr-TR', { maximumFractionDigits: 2 })}{' '}
+                              {formatCurrencyLabel(pageExtras?.currency)}
                             </div>
                           </div>
                           <div className="rounded-lg border border-zinc-200 bg-zinc-50 py-2 px-1">
@@ -2498,7 +2509,8 @@ export function App() {
                               Ortalama
                             </div>
                             <div className="font-mono text-xs font-extrabold text-zinc-900 mt-0.5">
-                              {marketAvg.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
+                              {marketAvg.toLocaleString('tr-TR', { maximumFractionDigits: 2 })}{' '}
+                              {formatCurrencyLabel(pageExtras?.currency)}
                             </div>
                           </div>
                           <div className="rounded-lg border border-amber-200 bg-amber-50 py-2 px-1">
@@ -2506,13 +2518,19 @@ export function App() {
                               En Yüksek
                             </div>
                             <div className="font-mono text-xs font-extrabold text-amber-950 mt-0.5">
-                              {marketMax.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
+                              {marketMax.toLocaleString('tr-TR', { maximumFractionDigits: 2 })}{' '}
+                              {formatCurrencyLabel(pageExtras?.currency)}
                             </div>
                           </div>
                         </div>
                         {pageExtras?.priceTry && (
                           <div className="rounded-lg bg-zinc-50 border border-zinc-200 px-2.5 py-1.5 text-[11px] text-zinc-700">
-                            Bu ürün (<strong>{pageExtras.priceTry.toLocaleString('tr-TR')} TL</strong>):{' '}
+                            Bu ürün (
+                            <strong>
+                              {pageExtras.priceTry.toLocaleString('tr-TR')}{' '}
+                              {formatCurrencyLabel(pageExtras.currency)}
+                            </strong>
+                            ):{' '}
                             {(() => {
                               const diffPct = Math.round(
                                 ((pageExtras.priceTry - marketAvg) / marketAvg) * 100,
@@ -2567,7 +2585,7 @@ export function App() {
                               <div className="flex items-center gap-2 shrink-0">
                                 <span className="font-mono font-extrabold text-[#0B3B36]">
                                   {s.priceTry.toLocaleString('tr-TR', { maximumFractionDigits: 2 })}{' '}
-                                  TL
+                                  {formatCurrencyLabel(pageExtras?.currency)}
                                 </span>
                                 {s.url && (
                                   <a
@@ -2610,8 +2628,8 @@ export function App() {
                               </div>
                               <div className="flex items-center gap-2 shrink-0">
                                 <span className="font-mono font-bold text-zinc-900">
-                                  {p.priceTry.toLocaleString('tr-TR', { maximumFractionDigits: 0 })}{' '}
-                                  TL
+                                  {p.priceTry.toLocaleString('tr-TR', { maximumFractionDigits: 2 })}{' '}
+                                  {formatCurrencyLabel(pageExtras?.currency)}
                                 </span>
                                 {p.url && (
                                   <a
@@ -2650,6 +2668,14 @@ export function App() {
                             {
                               label: 'Amazon TR',
                               url: `https://www.amazon.com.tr/s?k=${encodedQuery}`,
+                            },
+                            {
+                              label: 'Amazon US',
+                              url: `https://www.amazon.com/s?k=${encodedQuery}`,
+                            },
+                            {
+                              label: 'Etsy',
+                              url: `https://www.etsy.com/search?q=${encodedQuery}`,
                             },
                             {
                               label: 'Akakçe (Fiyat Kıyas)',

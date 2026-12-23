@@ -31,7 +31,8 @@ async function sendToActiveTab(
   if (!/^https?:\/\//i.test(tab.url)) {
     return {
       ok: false,
-      error: 'Lütfen bir pazaryeri (Trendyol, Hepsiburada, N11, Amazon TR) veya e-ticaret ürün sayfası açın.',
+      error:
+        'Lütfen bir pazaryeri (Trendyol, Hepsiburada, N11, Amazon, Etsy) veya e-ticaret ürün sayfası açın.',
     };
   }
 

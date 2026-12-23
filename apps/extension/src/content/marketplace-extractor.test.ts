@@ -11,11 +11,15 @@ function makeDoc(html: string): Document {
 }
 
 describe('Multi-Marketplace DOM Extractor', () => {
-  it('detects all 5 marketplace types from URL', () => {
+  it('detects all marketplace types from URL including global Amazon and Etsy', () => {
     expect(detectMarketplaceFromUrl('https://www.trendyol.com/a/b-p-1')).toBe('TRENDYOL');
     expect(detectMarketplaceFromUrl('https://www.hepsiburada.com/urun-p-HBCV1')).toBe('HEPSIBURADA');
     expect(detectMarketplaceFromUrl('https://www.n11.com/urun/test-123')).toBe('N11');
     expect(detectMarketplaceFromUrl('https://www.amazon.com.tr/dp/B09ABC1234')).toBe('AMAZON_TR');
+    expect(detectMarketplaceFromUrl('https://www.amazon.com/dp/B09ABC1234')).toBe('AMAZON_TR');
+    expect(detectMarketplaceFromUrl('https://www.amazon.de/dp/B09ABC1234')).toBe('AMAZON_TR');
+    expect(detectMarketplaceFromUrl('https://www.amazon.co.uk/gp/product/B09ABC1234')).toBe('AMAZON_TR');
+    expect(detectMarketplaceFromUrl('https://www.etsy.com/listing/123456789/ceramic-mug')).toBe('ETSY');
     expect(detectMarketplaceFromUrl('https://www.benimmagazam.com/urun/kupa')).toBe('CUSTOM');
   });
 
@@ -412,5 +416,132 @@ describe('Multi-Marketplace DOM Extractor', () => {
       'https://www.trendyol.com/sr?q=leke+cikarici',
     );
     expect(cards.map((c) => c.priceTry)).toEqual([420, 710.5]);
+  });
+
+  it('extracts global Amazon US product with comma-thousand USD price, dynamic images, deduped thumbnails, stock, rating, and English trust signals', () => {
+    const doc = makeDoc(`
+      <html><body>
+        <span id="productTitle">Portable Power Station 1024Wh LiFePO4</span>
+        <a id="bylineInfo">Visit the Anker Store</a>
+        <div id="feature-bullets">1024Wh solar generator, fast AC recharge in 58 minutes, 1800W output.</div>
+        <div id="corePriceDisplay_desktop_feature_div">
+          <span class="a-price"><span class="a-offscreen">$1,299.99</span></span>
+        </div>
+        <div id="availability"><span>In Stock</span></div>
+        <span id="acrPopover" title="4.8 out of 5 stars"><span class="a-icon-alt">4.8 out of 5 stars</span></span>
+        <span id="acrCustomerReviewText">1,245 ratings</span>
+        <p>FREE delivery tomorrow. Free returns within 30 days.</p>
+        <div id="imgTagWrapperId">
+          <img
+            id="landingImage"
+            data-a-dynamic-image='{"https://m.media-amazon.com/images/I/71POWER._SL500_.jpg":[500,500],"https://m.media-amazon.com/images/I/71POWER._SL1500_.jpg":[1500,1500]}'
+          />
+        </div>
+        <div id="altImages">
+          <ul>
+            <li class="imageThumbnail"><img src="https://m.media-amazon.com/images/I/71POWER._AC_US40_.jpg" width="40" height="40" /></li>
+            <li class="imageThumbnail"><img src="https://m.media-amazon.com/images/I/81SIDE._AC_US40_.jpg" width="40" height="40" /></li>
+            <li class="imageThumbnail"><img src="https://m.media-amazon.com/images/G/01/play-icon-overlay.png" width="40" height="40" /></li>
+          </ul>
+        </div>
+        <div data-hook="review-body"><span>Charged my fridge and laptop during a storm with zero issues.</span></div>
+        <div data-hook="review-body"><span>Helpful</span></div>
+      </body></html>
+    `);
+
+    const url = 'https://www.amazon.com/dp/B0CL123456';
+    const prod = extractProductFromDocument(doc, url);
+    const extras = extractPageExtrasFromDocument(doc, url);
+
+    expect(prod.marketplace).toBe('AMAZON_TR');
+    expect(prod.product.externalId).toBe('B0CL123456');
+    expect(prod.product.brand).toBe('Anker');
+    expect(prod.product.images.map((i) => i.url)).toEqual([
+      'https://m.media-amazon.com/images/I/71POWER._SL1500_.jpg',
+      'https://m.media-amazon.com/images/I/81SIDE._SL1500_.jpg',
+    ]);
+
+    expect(extras.platformLabel).toBe('Amazon US');
+    expect(extras.priceTry).toBeCloseTo(1299.99);
+    expect(extras.currency).toBe('USD');
+    expect(extras.inStock).toBe(true);
+    expect(extras.rating).toBeCloseTo(4.8);
+    expect(extras.reviewCount).toBe(1245);
+    expect(extras.hasShippingInfo).toBe(true);
+    expect(extras.hasReturnPolicy).toBe(true);
+    expect(extras.imageAudits).toHaveLength(2);
+    expect(extras.reviewsAndQuestions).toEqual([
+      'Charged my fridge and laptop during a storm with zero issues.',
+    ]);
+  });
+
+  it('extracts Etsy listing, upgraded deduped images, shop name, highlights, USD price, reviews, and search cards', () => {
+    const doc = makeDoc(`
+      <html>
+        <head>
+          <meta property="og:site_name" content="Etsy" />
+        </head>
+        <body>
+          <div data-buy-box-region="title">
+            <a href="/shop/AnadoluCeramics">AnadoluCeramics</a>
+          </div>
+          <h1 data-buy-box-listing-title="true">Handmade Ceramic Coffee Mug 300 ml</h1>
+          <div data-buy-box-region="price">
+            <p class="wt-text-title-larger"><span class="currency-value">$34.50</span></p>
+          </div>
+          <ul data-product-details-highlights="true">
+            <li>Materials: Stoneware Clay</li>
+            <li>Capacity: 300 ml</li>
+          </ul>
+          <p data-product-details-description-text-content="true">
+            Wheel-thrown stoneware mug crafted in small batches. Dishwasher safe and microwave friendly.
+          </p>
+          <p>Free shipping. Returns &amp; exchanges accepted within 14 days. Only 3 left in stock.</p>
+          <div data-component="listing-page-image-carousel">
+            <img data-src-zoom-image="https://i.etsystatic.com/111/r/il/aaa/il_fullxfull.9991_abcd.jpg" />
+            <img src="https://i.etsystatic.com/111/r/il/aaa/il_794xN.9991_abcd.jpg" />
+            <img src="https://i.etsystatic.com/111/r/il/bbb/il_570xN.9992_efgh.jpg" />
+          </div>
+          <div data-review-region="1">
+            <p>Gorgeous glaze and sturdy handle, arrived safely wrapped.</p>
+          </div>
+          <div class="v2-listing-card" data-listing-id="222">
+            <a href="/listing/222/espresso-cup">
+              <h3 class="v2-listing-card__title">Minimalist Espresso Cup</h3>
+              <p class="price">$29</p>
+            </a>
+          </div>
+        </body>
+      </html>
+    `);
+
+    const url = 'https://www.etsy.com/listing/123456789/handmade-ceramic-coffee-mug';
+    const prod = extractProductFromDocument(doc, url);
+    const extras = extractPageExtrasFromDocument(doc, url);
+    const cards = extractStoreListingCardsFromDocument(doc, 'https://www.etsy.com/search?q=mug');
+
+    expect(prod.marketplace).toBe('ETSY');
+    expect(prod.product.externalId).toBe('123456789');
+    expect(prod.product.brand).toBe('AnadoluCeramics');
+    expect(prod.product.attributes['Materials']).toBe('Stoneware Clay');
+    expect(prod.product.dimensions['Capacity']).toBe('300 ml');
+    expect(prod.product.images.map((i) => i.url)).toEqual([
+      'https://i.etsystatic.com/111/r/il/aaa/il_fullxfull.9991_abcd.jpg',
+      'https://i.etsystatic.com/111/r/il/bbb/il_1588xN.9992_efgh.jpg',
+    ]);
+
+    expect(extras.platformLabel).toBe('Etsy');
+    expect(extras.priceTry).toBeCloseTo(34.5);
+    expect(extras.currency).toBe('USD');
+    expect(extras.sku).toBe('123456789');
+    expect(extras.inStock).toBe(true);
+    expect(extras.hasShippingInfo).toBe(true);
+    expect(extras.hasReturnPolicy).toBe(true);
+    expect(extras.imageAudits).toHaveLength(2);
+    expect(extras.reviewsAndQuestions).toContain(
+      'Gorgeous glaze and sturdy handle, arrived safely wrapped.',
+    );
+
+    expect(cards.some((c) => c.title === 'Minimalist Espresso Cup' && c.priceTry === 29)).toBe(true);
   });
 });

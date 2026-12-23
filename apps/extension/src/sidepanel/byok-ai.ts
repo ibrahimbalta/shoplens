@@ -303,7 +303,7 @@ export async function runByokProductAudit(
   cfg: Pick<ByokConfig, 'provider' | 'apiKey' | 'model'>,
   product: ProductInput,
 ): Promise<{ ok: true; data: ByokAuditResult } | { ok: false; error: string }> {
-  const systemPrompt = `Sen Türkiye e-ticaret pazaryerleri (Trendyol, Hepsiburada, N11, Amazon TR) konusunda uzman bir ürün kalitesi, iade önleme ve SEO asistanısın.
+  const systemPrompt = `Sen Trendyol, Hepsiburada, N11, Amazon (TR ve Global) ve Etsy pazaryerleri konusunda uzman bir ürün kalitesi, iade önleme ve SEO asistanısın. Yanıtlarını Türkçe ver.
 Yalnızca geçerli JSON döndür. Asla uydurma teknik özellik ekleme; yalnızca verilen ürün bilgilerine dayan.
 JSON şeması:
 {

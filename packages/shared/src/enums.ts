@@ -9,6 +9,7 @@ export const MARKETPLACE_TYPES = [
   'HEPSIBURADA',
   'N11',
   'AMAZON_TR',
+  'ETSY',
   'CUSTOM',
 ] as const;
 export type MarketplaceType = (typeof MARKETPLACE_TYPES)[number];

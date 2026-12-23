@@ -53,13 +53,63 @@ export interface PageExtrasPayload {
 const DIMENSION_KEY_REGEX =
   /(en|boy|yükseklik|derinlik|genişlik|ağırlık|hacim|kapasite|uzunluk|çap|ebat|ölçü|cm|mm|kg|gr|ml|lt)/i;
 
+const AMAZON_HOST_REGEX =
+  /(^|\.)amazon\.(com\.tr|com|de|co\.uk|fr|it|es|ca|nl|se|pl|com\.au|co\.jp|ae|sa|com\.be)$/i;
+
+const ETSY_HOST_REGEX = /(^|\.)etsy\.com$/i;
+
+function getAmazonPlatformLabel(host: string): string {
+  if (host.endsWith('amazon.com.tr')) return 'Amazon TR';
+  if (host.endsWith('amazon.co.uk')) return 'Amazon UK';
+  if (host.endsWith('amazon.de')) return 'Amazon DE';
+  if (host.endsWith('amazon.fr')) return 'Amazon FR';
+  if (host.endsWith('amazon.it')) return 'Amazon IT';
+  if (host.endsWith('amazon.es')) return 'Amazon ES';
+  if (host.endsWith('amazon.ca')) return 'Amazon CA';
+  if (host.endsWith('amazon.nl')) return 'Amazon NL';
+  if (host.endsWith('amazon.com.au')) return 'Amazon AU';
+  if (host.endsWith('amazon.co.jp')) return 'Amazon JP';
+  if (host.endsWith('amazon.com')) return 'Amazon US';
+  return 'Amazon';
+}
+
+function getDefaultCurrencyForHost(pageUrl: string): string {
+  try {
+    const host = new URL(pageUrl).hostname.toLowerCase();
+    if (host.endsWith('amazon.com.tr')) return 'TRY';
+    if (host.endsWith('amazon.co.uk')) return 'GBP';
+    if (host.endsWith('amazon.ca')) return 'CAD';
+    if (host.endsWith('amazon.com.au')) return 'AUD';
+    if (host.endsWith('amazon.co.jp')) return 'JPY';
+    if (/amazon\.(de|fr|it|es|nl|com\.be)$/i.test(host)) return 'EUR';
+    if (host.endsWith('amazon.com')) return 'USD';
+    if (ETSY_HOST_REGEX.test(host)) return 'USD';
+  } catch {
+    // Ignore
+  }
+  return 'TRY';
+}
+
+function detectCurrencyFromText(raw: string): string | null {
+  if (!raw) return null;
+  if (/(₺|\btl\b|\btry\b)/i.test(raw)) return 'TRY';
+  if (/(\bca\$|\bcad\b)/i.test(raw)) return 'CAD';
+  if (/(\bau\$|\baud\b)/i.test(raw)) return 'AUD';
+  if (/(€|\beur\b)/i.test(raw)) return 'EUR';
+  if (/(£|\bgbp\b)/i.test(raw)) return 'GBP';
+  if (/(¥|\bjpy\b)/i.test(raw)) return 'JPY';
+  if (/(\$|\busd\b)/i.test(raw)) return 'USD';
+  return null;
+}
+
 export function detectMarketplaceFromUrl(rawUrl: string): MarketplaceType {
   try {
     const host = new URL(rawUrl).hostname.toLowerCase();
     if (host.endsWith('trendyol.com')) return 'TRENDYOL';
     if (host.endsWith('hepsiburada.com')) return 'HEPSIBURADA';
     if (host.endsWith('n11.com')) return 'N11';
-    if (host.endsWith('amazon.com.tr')) return 'AMAZON_TR';
+    if (AMAZON_HOST_REGEX.test(host)) return 'AMAZON_TR';
+    if (ETSY_HOST_REGEX.test(host)) return 'ETSY';
     return 'CUSTOM';
   } catch {
     return 'CUSTOM';
@@ -70,7 +120,8 @@ export const MARKETPLACE_DISPLAY_LABELS: Record<MarketplaceType, string> = {
   TRENDYOL: 'Trendyol',
   HEPSIBURADA: 'Hepsiburada',
   N11: 'N11',
-  AMAZON_TR: 'Amazon TR',
+  AMAZON_TR: 'Amazon',
+  ETSY: 'Etsy',
   CUSTOM: 'Özel Mağaza',
 };
 
@@ -210,25 +261,97 @@ const PROFILES: Record<MarketplaceType, MarketplaceSelectorProfile> = {
     cardBrand: ['.brand'],
   },
   AMAZON_TR: {
-    title: ['#productTitle', 'input[name="item_name"]', 'h1'],
+    title: ['#productTitle', '#title', 'input[name="item_name"]', 'h1'],
     description: [
       '#feature-bullets',
       '#productDescription',
+      '#aplus_feature_div',
       '#aplus',
+      '#bookDescription_feature_div',
       'textarea[name="product_description"]',
     ],
-    brand: ['#bylineInfo', 'tr.po-brand td.a-span9', '[data-testid="brand"]'],
+    brand: [
+      '#bylineInfo',
+      'tr.po-brand td.a-span9',
+      '.po-brand .po-break-word',
+      '[data-testid="brand"]',
+      '#brand',
+    ],
     breadcrumb: ['#wayfinding-breadcrumbs_feature_div a', '.a-breadcrumb a'],
     attributeRows: [
+      '#productOverview_feature_div tr',
       '#productDetails_techSpec_section_1 tr',
       '#productDetails_detailBullets_sections1 tr',
+      '#productDetails_feature_div tr',
       'table.a-normal tr',
       '#detailBullets_feature_div li',
     ],
-    images: ['#imgTagWrapperId img', '#altImages img', 'img[data-old-hires]'],
-    storeCards: ['.s-result-item[data-asin]', '[data-component-type="s-search-result"]'],
-    cardTitle: ['h2 span', 'h2 a span'],
-    cardBrand: ['.s-line-clamp-1 span'],
+    images: [
+      '#imgTagWrapperId img',
+      '#landingImage',
+      '#main-image-container img',
+      '#altImages li.imageThumbnail img',
+      'img[data-old-hires]',
+      'img[data-a-dynamic-image]',
+    ],
+    storeCards: [
+      '.s-result-item[data-asin]:not([data-asin=""])',
+      '[data-component-type="s-search-result"]',
+    ],
+    cardTitle: ['h2 span', 'h2 a span', '.a-size-base-plus', '.a-size-medium'],
+    cardBrand: ['.s-line-clamp-1 span', 'h5 .a-size-base-plus'],
+  },
+  ETSY: {
+    title: [
+      'h1[data-buy-box-listing-title]',
+      '#listing-page-cart h1',
+      'h1.wt-text-body-01',
+      'h1',
+    ],
+    description: [
+      '[data-product-details-description-text-content]',
+      '#wt-content-toggle-product-details-read-more',
+      '[data-id="description-text"]',
+      '#description-text',
+      '.wt-content-toggle__body p',
+    ],
+    brand: [
+      '[data-appears-component-name="shop_owner_info"] a[href*="/shop/"]',
+      'a[href*="/shop/"][class*="wt-text-link"]',
+      '.wt-display-inline-flex-xs a[href*="/shop/"]',
+      '[data-buy-box-region="title"] a[href*="/shop/"]',
+      'a[href*="/shop/"]',
+    ],
+    breadcrumb: [
+      '[data-breadcrumb-list] a',
+      '.wt-action-group a[href*="/c/"]',
+      'nav[aria-label*="Breadcrumb" i] a',
+    ],
+    attributeRows: [
+      '[data-product-details-highlights] li',
+      '#product-details-content-toggle ul li',
+      '.listing-page-attributes-table tr',
+      '.wt-content-toggle__body ul li',
+    ],
+    images: [
+      '[data-component="listing-page-image-carousel"] img',
+      'ul[data-carousel-pane-list] img',
+      '[data-carousel-pane] img',
+      'img[data-src-zoom-image]',
+      'img[src*="etsystatic.com/il_"]',
+    ],
+    storeCards: [
+      '.v2-listing-card',
+      '[data-listing-id]',
+      '.wt-grid__item-xs-6',
+      '[data-appears-component-name="search_results_list"] li',
+    ],
+    cardTitle: ['h3.v2-listing-card__title', '.v2-listing-card__title', 'h3', 'h2'],
+    cardBrand: [
+      '.v2-listing-card__shop p',
+      '[data-appears-component-name="shop_name"]',
+      '.wt-text-caption',
+    ],
   },
   CUSTOM: {
     title: [
@@ -345,6 +468,13 @@ function readFirstValue(doc: Document, selectors: string[]): string {
 
 export function detectStorePlatformLabel(doc: Document, pageUrl: string): string {
   const marketplace = detectMarketplaceFromUrl(pageUrl);
+  if (marketplace === 'AMAZON_TR') {
+    try {
+      return getAmazonPlatformLabel(new URL(pageUrl).hostname.toLowerCase());
+    } catch {
+      return 'Amazon';
+    }
+  }
   if (marketplace !== 'CUSTOM') {
     return MARKETPLACE_DISPLAY_LABELS[marketplace];
   }
@@ -634,7 +764,7 @@ const NON_PRODUCT_CONTAINER_SELECTOR =
   'header, nav, footer, aside, [role="navigation"], [role="banner"], [class*="catMenu"], [class*="category-menu"], [class*="mega-menu"], [class*="megamenu"], [class*="navbar"], [class*="header"], [class*="footer"], [class*="similar"], [class*="recommend"], [class*="related"], [class*="suggestion"], [class*="campaign"], [class*="cross-sell"], [class*="crosssell"], [class*="upsell"], [class*="combined"], [class*="lookbook"]';
 
 const NON_PRODUCT_URL_REGEX =
-  /(logo|icon|sprite|badge|avatar|banner|flag|\.svg|1x1|pixel|cat_?menu|menu_?icon|category|header|footer|button|payment|cargo|bank|app-?store|google-?play|placeholder|spacer|blank\.)/i;
+  /(logo|icon|sprite|badge|avatar|banner|flag|\.svg|1x1|pixel|cat_?menu|menu_?icon|category|header|footer|button|payment|cargo|bank|app-?store|google-?play|placeholder|spacer|blank\.|play-icon-overlay|video-slate|transparent-pixel|\/dus_)/i;
 
 function normalizeImageUrl(raw: string | null | undefined, pageUrl?: string): string {
   const trimmed = raw?.trim() ?? '';
@@ -671,9 +801,52 @@ function pickLargestSrcsetUrl(srcset: string | null | undefined, pageUrl?: strin
   return bestUrl;
 }
 
+function upgradeMarketplaceImageUrl(url: string): string {
+  if (!url) return url;
+  // Amazon CDN: upgrade tiny thumbnail variants (_AC_US40_, _SX38_, _SS40_, _SR38,50_, _SL300_) to _SL1500_
+  if (/media-amazon\.com|ssl-images-amazon\.com|images-amazon\.com/i.test(url)) {
+    return url.replace(
+      /\._(?:AC_)?(?:US|UX|UY|SX|SY|SS|SR|SL)\d+(?:,\d+)?(?:_[A-Z0-9_]+)?_\.(jpe?g|png|webp)/i,
+      '._SL1500_.$1',
+    );
+  }
+  // Etsy CDN: upgrade small thumbnails (il_75x75, il_340x270, il_570xN, il_794xN) to il_1588xN (preserve il_fullxfull)
+  if (/etsystatic\.com/i.test(url) && !/il_fullxfull/i.test(url)) {
+    return url.replace(/\/il_(?:75x75|170x135|300x300|340x270|570xN|680x540|794xN)\./i, '/il_1588xN.');
+  }
+  return url;
+}
+
+function readDynamicAmazonImageUrl(img: Element): string {
+  const raw = img.getAttribute('data-a-dynamic-image');
+  if (!raw || !raw.trim().startsWith('{')) return '';
+  try {
+    const map = JSON.parse(raw) as Record<string, unknown>;
+    let bestUrl = '';
+    let bestArea = -1;
+    for (const [url, dims] of Object.entries(map)) {
+      if (!/^https?:\/\//i.test(url)) continue;
+      let area = 0;
+      if (Array.isArray(dims) && dims.length >= 2) {
+        area = (Number(dims[0]) || 0) * (Number(dims[1]) || 0);
+      }
+      if (area > bestArea) {
+        bestArea = area;
+        bestUrl = url;
+      }
+    }
+    return bestUrl;
+  } catch {
+    return '';
+  }
+}
+
 function readBestImageUrl(img: Element, pageUrl?: string): string {
+  const dynamicAmazon = readDynamicAmazonImageUrl(img);
   const directCandidates = [
     img.getAttribute('data-old-hires'),
+    img.getAttribute('data-src-zoom-image'),
+    dynamicAmazon || null,
     img.getAttribute('data-zoom-image'),
     img.getAttribute('data-hi-res-src'),
     img.getAttribute('data-large'),
@@ -683,7 +856,7 @@ function readBestImageUrl(img: Element, pageUrl?: string): string {
   ];
   for (const c of directCandidates) {
     const norm = normalizeImageUrl(c, pageUrl);
-    if (norm) return norm;
+    if (norm) return upgradeMarketplaceImageUrl(norm);
   }
 
   const srcsetCandidates = [
@@ -698,12 +871,12 @@ function readBestImageUrl(img: Element, pageUrl?: string): string {
   ];
   for (const ss of srcsetCandidates) {
     const best = pickLargestSrcsetUrl(ss, pageUrl);
-    if (best) return best;
+    if (best) return upgradeMarketplaceImageUrl(best);
   }
 
   for (const c of [img.getAttribute('data-src'), img.getAttribute('src')]) {
     const norm = normalizeImageUrl(c, pageUrl);
-    if (norm) return norm;
+    if (norm) return upgradeMarketplaceImageUrl(norm);
   }
   return '';
 }
@@ -711,7 +884,16 @@ function readBestImageUrl(img: Element, pageUrl?: string): string {
 function canonicalImageKey(url: string): string {
   try {
     const u = new URL(url);
-    return `${u.hostname.toLowerCase()}${u.pathname.replace(/\/(\d{2,4})[_x](\d{2,4})\//i, '/')}`;
+    let path = u.pathname.replace(/\/(\d{2,4})[_x](\d{2,4})\//i, '/');
+    // Deduplicate Amazon size suffixes (e.g. 71ABC._SX38_.jpg === 71ABC._SL1500_.jpg)
+    if (/media-amazon\.com|ssl-images-amazon\.com|images-amazon\.com/i.test(u.hostname)) {
+      path = path.replace(/\._[^/]+_\.(jpe?g|png|webp|avif)$/i, '.$1');
+    }
+    // Deduplicate Etsy image sizes (e.g. il_794xN.12345_abcd.jpg === il_fullxfull.12345_abcd.jpg)
+    if (/etsystatic\.com/i.test(u.hostname)) {
+      path = path.replace(/\/il_[^./]+\./i, '/il_.');
+    }
+    return `${u.hostname.toLowerCase()}${path}`;
   } catch {
     return url.split('?')[0] ?? url;
   }
@@ -809,7 +991,9 @@ function collectUnifiedProductImageUrls(
         const src = readBestImageUrl(img, pageUrl);
         if (isNonProductChromeImage(img, src)) continue;
         const { w, h } = getImageDimensions(img);
-        if (w > 0 && h > 0 && w < 220 && h < 220) continue;
+        const isUpgradedMarketplaceUrl =
+          /media-amazon\.com.*_SL1500_|etsystatic\.com\/.*\/il_(?:1588xN|fullxfull)\./i.test(src);
+        if (!isUpgradedMarketplaceUrl && w > 0 && h > 0 && w < 220 && h < 220) continue;
         addUrl(src);
         if (byKey.size >= limit) break;
       }
@@ -1028,7 +1212,7 @@ export function extractStoreListingCardsFromDocument(
           // Ignore
         }
         const rawP = pEl.getAttribute('content') || pEl.textContent || '';
-        if (!/(tl|₺|\d+[.,]\d{2})/i.test(rawP) || /(%|taksit)/i.test(rawP)) continue;
+        if (!/(tl|₺|\$|€|£|\busd\b|\beur\b|\bgbp\b|\d+[.,]\d{2})/i.test(rawP) || /(%|taksit|per\s+month|\/mo\b)/i.test(rawP)) continue;
         const parsedP = parseTurkishPrice(rawP);
         if (parsedP !== null) {
           priceTry = parsedP;
@@ -1130,7 +1314,15 @@ export function extractProductFromDocument(
     if (ogBrand) brand = ogBrand;
   }
   if (brand) {
-    brand = brand.replace(/^Marka:\s*/i, '').trim();
+    brand = brand
+      .replace(/^(Marka|Brand|Marke|Marque|Marca|by)\s*:\s*/i, '')
+      .replace(/^Visit the\s+/i, '')
+      .replace(/\s+Store(?:\s+sayfasını\s+ziyaret\s+edin)?$/i, '')
+      .replace(/^Besuche den\s+(.+?)-Store$/i, '$1')
+      .replace(/^Visiter la boutique\s+/i, '')
+      .replace(/\s+mağazasını\s+ziyaret\s+et$/i, '')
+      .trim();
+    if (/^etsy$/i.test(brand)) brand = '';
   }
   if (!brand) {
     warnings.push('Marka bilgisi tespit edilemedi.');
@@ -1162,6 +1354,8 @@ export function extractProductFromDocument(
     pageUrl.match(/-p-(\d+)/i) ||
     pageUrl.match(/-p-([A-Z0-9]+)/i) ||
     pageUrl.match(/\/dp\/([A-Z0-9]{10})/i) ||
+    pageUrl.match(/\/gp\/product\/([A-Z0-9]{10})/i) ||
+    pageUrl.match(/etsy\.com\/(?:[a-z]{2}\/)?listing\/(\d+)/i) ||
     pageUrl.match(/products\/(\d+)/i);
 
   return {
@@ -1186,23 +1380,42 @@ export function extractProductFromDocument(
 }
 
 function parseTurkishPrice(raw: string): number | null {
-  const cleaned = raw.replace(/[^\d.,]/g, '').trim();
+  const match = raw.match(/\d[\d.,]*/);
+  const cleaned = match?.[0]?.trim() ?? '';
   if (!cleaned) return null;
-  // Handle "2.699,90" -> "2699.90" or "699,90" -> "699.90" or "2.699" -> "2699"
+
   let normalized = cleaned;
-  if (cleaned.includes(',') && cleaned.includes('.')) {
-    normalized = cleaned.replace(/\./g, '').replace(',', '.');
-  } else if (cleaned.includes(',')) {
-    normalized = cleaned.replace(',', '.');
-  } else if (/^\d+\.\d{3}$/.test(cleaned)) {
-    normalized = cleaned.replace(/\./g, '');
+  const lastComma = cleaned.lastIndexOf(',');
+  const lastDot = cleaned.lastIndexOf('.');
+
+  if (lastComma !== -1 && lastDot !== -1) {
+    if (lastDot > lastComma) {
+      // US/UK format: "1,299.99" -> "1299.99"
+      normalized = cleaned.replace(/,/g, '');
+    } else {
+      // TR/EU format: "1.299,90" -> "1299.90"
+      normalized = cleaned.replace(/\./g, '').replace(',', '.');
+    }
+  } else if (lastComma !== -1) {
+    // Only comma: "1,299" -> "1299" (thousand sep) vs "29,99" -> "29.99" (decimal)
+    if (/^\d{1,3}(?:,\d{3})+$/.test(cleaned)) {
+      normalized = cleaned.replace(/,/g, '');
+    } else {
+      normalized = cleaned.replace(',', '.');
+    }
+  } else if (lastDot !== -1) {
+    // Only dot: "2.699" -> "2699" (TR thousand sep) vs "29.99" -> "29.99" (decimal)
+    if (/^\d{1,3}(?:\.\d{3})+$/.test(cleaned)) {
+      normalized = cleaned.replace(/\./g, '');
+    }
   }
+
   const num = Number(normalized);
   return Number.isFinite(num) && num > 0 && num < 10_000_000 ? num : null;
 }
 
 const REVIEW_NOISE_REGEX =
-  /^(faydalı|beğen|yanıtla|şikayet|filtrele|sırala|tüm\s+yorum|yorum\s+yap|değerlendir|devamını|daha\s+fazla|sepete|satıcıya\s+sor|giriş\s+yap|üye\s+ol|tarihe\s+göre|önerilen|puan|doğrulanmış|fotoğraflı)/i;
+  /^(faydalı|beğen|yanıtla|şikayet|filtrele|sırala|tüm\s+yorum|yorum\s+yap|değerlendir|devamını|daha\s+fazla|sepete|satıcıya\s+sor|giriş\s+yap|üye\s+ol|tarihe\s+göre|önerilen|puan|doğrulanmış|fotoğraflı|helpful|report|read\s+more|see\s+more|show\s+more|verified\s+purchase|reviewed\s+in|reply|share|add\s+to\s+cart|sign\s+in)/i;
 
 function isCleanReviewText(raw: string): boolean {
   const txt = raw.replace(/\s+/g, ' ').trim();
@@ -1341,7 +1554,7 @@ function readCleanPriceFromContainer(el: Element): number | null {
       // Ignore
     }
     const raw = node.getAttribute('content') || node.textContent || '';
-    if (!/(tl|₺|\d+[.,]\d{2})/i.test(raw) || /(%|taksit|ay\s*x|\bx\b\s*\d)/i.test(raw)) continue;
+    if (!/(tl|₺|\$|€|£|\busd\b|\beur\b|\bgbp\b|\d+[.,]\d{2})/i.test(raw) || /(%|taksit|ay\s*x|\bx\b\s*\d|per\s+month|\/mo\b)/i.test(raw)) continue;
     const parsed = parseTurkishPrice(raw);
     if (parsed !== null) return parsed;
   }
@@ -1409,9 +1622,11 @@ export function extractOtherSellersFromDocument(
     '.unf-p-seller-list .unf-p-seller-item',
     '.seller-list li',
     '[class*="other-seller" i]',
-    // Amazon TR
+    // Amazon (TR & Global)
+    '#aod-offer-list .a-section',
     '#moreBuyingChoices_feature_div .a-box',
     '[class*="mbc-offer"]',
+    '#aod-offer',
   ];
 
   for (const sel of sellerItemSelectors) {
@@ -1468,14 +1683,22 @@ export function extractSimilarProductsFromDocument(
     '[data-testid*="recommend" i]',
     '[id*="similar" i]',
     '[id*="recommend" i]',
+    // Amazon carousels & sponsored similar listings
+    '[id*="sp_detail" i]',
+    '[class*="p13n-sc-" i]',
+    '#anonCarousel',
+    // Etsy "More from this shop" / "You may also like"
+    '[data-appears-component-name*="similar" i]',
+    '[data-appears-component-name*="also_like" i]',
+    '[data-appears-component-name*="more_from_shop" i]',
   ];
 
   const cardSelectors =
-    '.p-card-wrppr, [data-testid="product-card"], .product-card, li.column, .pro, [data-test-id="product-card-item"], .product-item, .swiper-slide, article';
+    '.p-card-wrppr, [data-testid="product-card"], .product-card, li.column, .pro, [data-test-id="product-card-item"], .product-item, .swiper-slide, article, .v2-listing-card, [data-listing-id], li[class*="a-carousel-card"], div[data-asin]';
 
   const scanCard = (card: Element) => {
     const titleEl = card.querySelector(
-      '.prdct-desc-cntnr-name, .product-desc-sub-text, [data-testid="product-name"], .product-name, [data-test-id="product-card-name"], h3.productName, .productName, .product-title, h2, h3, a[title]',
+      '.prdct-desc-cntnr-name, .product-desc-sub-text, [data-testid="product-name"], .product-name, [data-test-id="product-card-name"], h3.productName, .productName, .product-title, .v2-listing-card__title, .sp_detail_title, h2, h3, a[title]',
     );
     const title = (titleEl?.getAttribute('title') || titleEl?.textContent || '')
       .replace(/\s+/g, ' ')
@@ -1539,7 +1762,7 @@ export function extractPageExtrasFromDocument(
 
   const firstOffer = getFirstOffer(jsonLd);
   let priceTry: number | null = null;
-  let currency = 'TRY';
+  let currency = getDefaultCurrencyForHost(pageUrl);
 
   // 1. Prefer machine-readable current sale price (avoids crossed-out old prices & installments!)
   if (firstOffer) {
@@ -1552,7 +1775,7 @@ export function extractPageExtrasFromDocument(
     }
   }
 
-  // 2. OpenGraph product price meta (Shopify, ikas, Ticimax, WooCommerce)
+  // 2. OpenGraph product price meta (Shopify, ikas, Ticimax, WooCommerce, Etsy)
   if (priceTry === null) {
     const ogPrice =
       doc.querySelector('meta[property="product:price:amount"]')?.getAttribute('content') ||
@@ -1569,12 +1792,23 @@ export function extractPageExtrasFromDocument(
   // 3. DOM price selectors (skip crossed-out, discount %, and installment text)
   if (priceTry === null) {
     const priceSelectors = [
+      // Trendyol, Hepsiburada, N11
       '.prc-dsc',
       '.prc-slg',
       '.product-price-container .prc-dsc',
       '[data-test-id="price-current-price"]',
       '.newPrice ins',
+      // Amazon (TR & Global)
+      '#corePriceDisplay_desktop_feature_div .a-price .a-offscreen',
+      '#corePrice_feature_div .a-price .a-offscreen',
+      '#priceblock_dealprice',
+      '#priceblock_ourprice',
       '.a-price .a-offscreen',
+      // Etsy
+      '[data-buy-box-region="price"] .wt-text-title-larger',
+      '[data-buy-box-region="price"] .currency-value',
+      '.wt-text-title-larger .currency-value',
+      // WooCommerce / Ticimax / Custom
       '.price ins .woocommerce-Price-amount',
       '.woocommerce-Price-amount',
       '.spanFiyat',
@@ -1593,10 +1827,14 @@ export function extractPageExtrasFromDocument(
           // Ignore
         }
         const raw = el.getAttribute('content') || el.textContent || '';
-        if (/(%|taksit|ay\s*x|\bx\b\s*\d)/i.test(raw)) continue;
+        if (/(%|taksit|ay\s*x|\bx\b\s*\d|per\s+month|\/mo\b)/i.test(raw)) continue;
         const parsed = parseTurkishPrice(raw);
         if (parsed !== null) {
           priceTry = parsed;
+          const detectedCurr = detectCurrencyFromText(
+            el.closest('[data-buy-box-region="price"]')?.textContent || raw,
+          );
+          if (detectedCurr) currency = detectedCurr;
           break;
         }
       }
@@ -1604,13 +1842,33 @@ export function extractPageExtrasFromDocument(
     }
   }
 
-  // Extract SKU / Stock / Rating / Trust signals for Product Check-Up
+  // Amazon split whole + fraction fallback when .a-offscreen is empty
+  if (priceTry === null) {
+    const whole = doc.querySelector('.a-price .a-price-whole')?.textContent?.replace(/[^\d]/g, '') ?? '';
+    const frac = doc.querySelector('.a-price .a-price-fraction')?.textContent?.replace(/[^\d]/g, '') ?? '';
+    if (whole) {
+      const parsed = Number(frac ? `${whole}.${frac}` : whole);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        priceTry = parsed;
+        const sym = doc.querySelector('.a-price .a-price-symbol')?.textContent ?? '';
+        const detectedCurr = detectCurrencyFromText(sym);
+        if (detectedCurr) currency = detectedCurr;
+      }
+    }
+  }
+
+  // Extract SKU / ASIN / Listing ID / Stock / Rating / Trust signals for Product Check-Up
   const rawSku =
     (typeof jsonLd?.sku === 'string' && jsonLd.sku) ||
     (typeof jsonLd?.gtin13 === 'string' && jsonLd.gtin13) ||
     (typeof jsonLd?.mpn === 'string' && jsonLd.mpn) ||
     doc.querySelector('[itemprop="sku"]')?.getAttribute('content') ||
     doc.querySelector('[itemprop="sku"]')?.textContent ||
+    doc.querySelector('input#ASIN')?.getAttribute('value') ||
+    doc.querySelector('[data-asin]')?.getAttribute('data-asin') ||
+    pageUrl.match(/\/dp\/([A-Z0-9]{10})/i)?.[1] ||
+    pageUrl.match(/\/gp\/product\/([A-Z0-9]{10})/i)?.[1] ||
+    pageUrl.match(/etsy\.com\/(?:[a-z]{2}\/)?listing\/(\d+)/i)?.[1] ||
     '';
   const sku = rawSku.trim().slice(0, 60) || undefined;
 
@@ -1618,6 +1876,19 @@ export function extractPageExtrasFromDocument(
   const avail = typeof firstOffer?.availability === 'string' ? firstOffer.availability : '';
   if (/InStock|LimitedAvailability|OnlineOnly/i.test(avail)) inStock = true;
   else if (/OutOfStock|SoldOut|Discontinued/i.test(avail)) inStock = false;
+  if (inStock === undefined) {
+    const availDom = (doc.querySelector('#availability')?.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (/(currently\s+unavailable|out\s+of\s+stock|sold\s+out|stokta\s+yok|tükendi|derzeit\s+nicht\s+verfügbar)/i.test(availDom)) {
+      inStock = false;
+    } else if (/(in\s+stock|stokta|auf\s+lager|only\s+\d+\s+left)/i.test(availDom)) {
+      inStock = true;
+    }
+  }
+  if (inStock === undefined && /etsy\.com/i.test(pageUrl)) {
+    const etsyStock = doc.body?.textContent ?? '';
+    if (/(sold\s+out|sorry,\s+this\s+item\s+is\s+sold\s+out)/i.test(etsyStock)) inStock = false;
+    else if (/(only\s+\d+\s+(?:left|available)|in\s+stock|add\s+to\s+cart)/i.test(etsyStock)) inStock = true;
+  }
 
   let rating: number | undefined;
   let reviewCount: number | undefined;
@@ -1628,10 +1899,41 @@ export function extractPageExtrasFromDocument(
     const rc = Number(agg.reviewCount ?? agg.ratingCount ?? NaN);
     if (Number.isFinite(rc) && rc >= 0) reviewCount = Math.round(rc);
   }
+  // Amazon DOM rating / reviewCount fallback
+  if (rating === undefined) {
+    const acrText =
+      doc.querySelector('#acrPopover')?.getAttribute('title') ||
+      doc.querySelector('#acrPopover .a-icon-alt')?.textContent ||
+      doc.querySelector('[data-hook="rating-out-of-text"]')?.textContent ||
+      doc.querySelector('input[name="rating"]')?.getAttribute('value') ||
+      '';
+    const rvMatch = acrText.match(/\b([1-5](?:[.,]\d)?)\b/);
+    if (rvMatch) {
+      const rv = Number(rvMatch[1]!.replace(',', '.'));
+      if (Number.isFinite(rv) && rv >= 1 && rv <= 5) rating = rv;
+    }
+  }
+  if (reviewCount === undefined) {
+    const rcText =
+      doc.querySelector('#acrCustomerReviewText')?.textContent ||
+      doc.querySelector('[data-hook="total-review-count"]')?.textContent ||
+      '';
+    const rcDigits = rcText.replace(/[^\d]/g, '');
+    if (rcDigits) {
+      const rc = Number(rcDigits);
+      if (Number.isFinite(rc) && rc >= 0) reviewCount = rc;
+    }
+  }
 
-  const bodyTextSample = (doc.body?.textContent ?? '').slice(0, 40_000).toLowerCase();
-  const hasReturnPolicy = /(iade|değişim|cayma|garanti\s*süresi|koşulsuz\s*iade)/i.test(bodyTextSample);
-  const hasShippingInfo = /(kargo|teslimat|gönderim|aynı\s*gün\s*kargo)/i.test(bodyTextSample);
+  const bodyTextSample = (doc.body?.textContent ?? '').slice(0, 50_000).toLowerCase();
+  const hasReturnPolicy =
+    /(iade|değişim|cayma|garanti\s*süresi|koşulsuz\s*iade|free\s*return|returns?\s*(&|and)?\s*exchange|returns?\s*accepted|returnable|refund|money\s*back|rückgabe)/i.test(
+      bodyTextSample,
+    );
+  const hasShippingInfo =
+    /(kargo|teslimat|gönderim|aynı\s*gün\s*kargo|free\s*shipping|free\s*delivery|shipping|delivery|ships\s*from|dispatches\s*from|estimated\s*arrival|versand)/i.test(
+      bodyTextSample,
+    );
 
   // Image resolution audit — shares exact same unified collector as product.images so counts always match
   const marketplace = detectMarketplaceFromUrl(pageUrl);
@@ -1689,11 +1991,16 @@ export function extractPageExtrasFromDocument(
     '[class*="hermes-ReviewCard"] span[itemprop="description"]',
     '[class*="ReviewCard-module"] span',
     '[class*="ReviewCard"] p',
-    // Amazon TR
+    // Amazon (TR & Global)
     '[data-hook="review-body"] span',
     '[data-hook="review-body"]',
     '.review-text-content span',
     '.askTeaserQuestions span',
+    // Etsy
+    '[data-review-region] .wt-content-toggle--truncated-inline-multi p',
+    '[data-review-region] p',
+    '[data-testid="review-text"]',
+    '[id^="review-preview-toggle-"]',
     // Schema.org & common store apps (Judge.me, Stamped, WooCommerce)
     '[itemprop="reviewBody"]',
     '.review-text',
