@@ -83,6 +83,7 @@ import {
   generateAmazonListingKit,
   generateEtsyTags,
 } from './marketplace-growth';
+import { analyzeEtsySeoDeep, isEtsyUrl } from './etsy-seo-guard';
 import { openBrandedPdfReport } from './pdf-report';
 import {
   computePriceDelta,
@@ -278,6 +279,7 @@ export function App() {
   const [batchRunning, setBatchRunning] = useState(false);
   const batchCancelRef = useRef(false);
   const [batchProgress, setBatchProgress] = useState<{ done: number; total: number; current: string } | null>(null);
+  const [etsySafeSkip, setEtsySafeSkip] = useState(true);
   const [batchResults, setBatchResults] = useState<
     { url: string; title: string; qualityScore: number | null; seoScore: number | null; findingCount: number; error?: string }[]
   >([]);
@@ -1385,10 +1387,29 @@ export function App() {
       setError(tr(lang, 'URL Listesi Toplu Denetim yalnızca Ajans & Ekip (1.299 TL) paketinde açıktır.', 'Batch URL Audit requires the Agency & Team plan (1,299 TL).'));
       return;
     }
-    const urls = parseBatchUrls(batchInput);
+    const rawUrls = parseBatchUrls(batchInput);
+    const urls = etsySafeSkip ? rawUrls.filter((u) => !isEtsyUrl(u)) : rawUrls;
+    const skippedEtsyCount = rawUrls.length - urls.length;
     if (urls.length === 0) {
-      setError(tr(lang, 'Geçerli en az 1 ürün URL’si (http/https) yapıştırın.', 'Paste at least 1 valid product URL (http/https).'));
+      setError(
+        skippedEtsyCount > 0
+          ? tr(
+              lang,
+              `Etsy Güvenli Mod aktif olduğu için ${skippedEtsyCount} Etsy linki atlandı. Etsy ürünlerini tek tek açıp denetlemeniz önerilir.`,
+              `Skipped ${skippedEtsyCount} Etsy URL(s) in Etsy Safe Mode. Audit Etsy listings one by one to avoid verification prompts.`,
+            )
+          : tr(lang, 'Geçerli en az 1 ürün URL’si (http/https) yapıştırın.', 'Paste at least 1 valid product URL (http/https).'),
+      );
       return;
+    }
+    if (skippedEtsyCount > 0) {
+      setModeNote(
+        tr(
+          lang,
+          `Etsy Güvenli Mod: ${skippedEtsyCount} Etsy linki otomatik atlandı.`,
+          `Etsy Safe Mode: ${skippedEtsyCount} Etsy URL(s) skipped.`,
+        ),
+      );
     }
     setBatchRunning(true);
     batchCancelRef.current = false;
@@ -1440,6 +1461,9 @@ export function App() {
         });
       }
       setBatchResults([...collected]);
+      if (!etsySafeSkip && isEtsyUrl(targetUrl) && i < urls.length - 1 && !batchCancelRef.current) {
+        await new Promise((r) => setTimeout(r, 3500));
+      }
     }
     setBatchProgress({ done: collected.length, total: urls.length, current: '' });
     setBatchRunning(false);
@@ -1497,6 +1521,12 @@ export function App() {
   const encodedQuery = encodeURIComponent(searchQueryText);
   const etsyTags = extracted ? generateEtsyTags(extracted.product) : [];
   const amazonKit = extracted ? generateAmazonListingKit(extracted.product) : null;
+  const etsyDeepReport = extracted
+    ? analyzeEtsySeoDeep(extracted.product, etsyTags, {
+        hasShippingInfo: pageExtras?.hasShippingInfo,
+        rating: pageExtras?.rating,
+      })
+    : null;
 
   // Real Product Check-Up Scorecard (100% derived from verified extracted page data — never fabricated)
   const checkupItems: {
@@ -3165,6 +3195,24 @@ export function App() {
                     placeholder={tr(lang, 'Her satıra 1 ürün URL’si (maks. 20)...', 'One product URL per line (max 20)...')}
                     className="w-full rounded-lg border border-zinc-300 p-2 font-mono text-[10px]"
                   />
+                  {/etsy\.com/i.test(batchInput) && (
+                    <label className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[10px] text-amber-950 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={etsySafeSkip}
+                        onChange={(e) => setEtsySafeSkip(e.target.checked)}
+                        className="mt-0.5 accent-[#0B3B36]"
+                      />
+                      <span>
+                        <strong>{tr(lang, 'Etsy Güvenli Mod:', 'Etsy Safe Mode:')}</strong>{' '}
+                        {tr(
+                          lang,
+                          'Etsy linklerini otomatik atla (önerilir). İşaret kaldırılırsa her link arasında 3.5 sn beklenir.',
+                          'Skip Etsy URLs automatically (recommended). If unchecked, waits 3.5s between tabs.',
+                        )}
+                      </span>
+                    </label>
+                  )}
                   <div className="flex gap-2">
                     <button
                       type="button"
@@ -4199,7 +4247,86 @@ export function App() {
                       const isEtsyPage = extracted.marketplace === 'ETSY';
                       const isAmazonPage = extracted.marketplace === 'AMAZON_TR';
 
-                      const etsyCard = etsyTags.length > 0 && (
+                      const etsyCard = (etsyTags.length > 0 || etsyDeepReport) && (
+                        <div className="space-y-2.5">
+                          {etsyDeepReport && (
+                            <div className="rounded-xl border border-amber-300/80 bg-[#FFFDF7] p-3.5 space-y-2.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-bold text-amber-950">
+                                  {tr(lang, 'Etsy SEO & Telif (IP) Koruma', 'Etsy SEO & IP Risk Check')}
+                                </span>
+                                <span
+                                  className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-bold ${
+                                    etsyDeepReport.score >= 80
+                                      ? 'bg-emerald-100 text-emerald-900'
+                                      : etsyDeepReport.score >= 55
+                                        ? 'bg-amber-100 text-amber-900'
+                                        : 'bg-rose-100 text-rose-900'
+                                  }`}
+                                >
+                                  %{etsyDeepReport.score}
+                                </span>
+                              </div>
+
+                              <div className="space-y-1.5">
+                                {etsyDeepReport.checks.map((chk) => (
+                                  <div
+                                    key={chk.id}
+                                    className={`rounded-lg border px-2.5 py-1.5 text-[10px] ${
+                                      chk.status === 'ok'
+                                        ? 'border-emerald-200 bg-emerald-50/50 text-emerald-950'
+                                        : chk.status === 'warn'
+                                          ? 'border-amber-200 bg-amber-50/60 text-amber-950'
+                                          : 'border-rose-200 bg-rose-50 text-rose-950'
+                                    }`}
+                                  >
+                                    <div className="font-bold flex items-center justify-between gap-1">
+                                      <span>{lang === 'en' ? chk.labelEn : chk.labelTr}</span>
+                                      <span className="text-[9px] font-mono uppercase">
+                                        {chk.status === 'ok'
+                                          ? tr(lang, 'TEMİZ', 'OK')
+                                          : chk.status === 'warn'
+                                            ? tr(lang, 'GELİŞTİR', 'WARN')
+                                            : tr(lang, 'RİSK', 'RISK')}
+                                      </span>
+                                    </div>
+                                    <div className="mt-0.5 opacity-90 leading-snug">
+                                      {lang === 'en' ? chk.detailEn : chk.detailTr}
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+
+                              <div className="rounded-lg bg-white border border-zinc-200 p-2 space-y-1 text-[10px]">
+                                <div className="font-bold text-zinc-700">
+                                  {tr(lang, 'Mobil Başlık (İlk 40 krk):', 'Mobile Hook (First 40 chars):')}
+                                </div>
+                                <div className="font-mono text-zinc-900">
+                                  {etsyDeepReport.mobileTitlePreview || '—'}
+                                </div>
+                                {etsyDeepReport.descSnippetPreview && (
+                                  <>
+                                    <div className="font-bold text-zinc-700 pt-1">
+                                      {tr(lang, 'Google / Mobil Önizleme (160 krk):', 'Google / Mobile Snippet (160 chars):')}
+                                    </div>
+                                    <div className="text-zinc-600 leading-snug">
+                                      {etsyDeepReport.descSnippetPreview}
+                                    </div>
+                                  </>
+                                )}
+                              </div>
+
+                              <p className="text-[9px] text-zinc-400 leading-snug">
+                                {tr(
+                                  lang,
+                                  'Salt-okunur ön kontroldür; telif uyarısı bilgilendirme amaçlıdır, hukuki tavsiye yerine geçmez.',
+                                  'Read-only pre-check; trademark warnings are informational only and not legal advice.',
+                                )}
+                              </p>
+                            </div>
+                          )}
+
+                          {etsyTags.length > 0 && (
                         <div className="rounded-xl border border-amber-200 bg-white p-3.5 space-y-2">
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-xs font-bold text-amber-950">
@@ -4236,6 +4363,8 @@ export function App() {
                               </button>
                             ))}
                           </div>
+                        </div>
+                          )}
                         </div>
                       );
 
