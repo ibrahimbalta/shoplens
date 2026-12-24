@@ -761,8 +761,13 @@ export function App() {
           let quickScore = 100;
           const issues: string[] = [];
 
-          const hasSpecOrAgeOrPack =
-            /(\d+([.,]\d+)?\s*['’]?(?:cm|mm|m|mt|metre|kg|gr|g|ml|lt|l|w|watt|mah|gb|adet|li|lı|lu|lü|set|parça|hız|mod|ay|yaş)\b|yenidoğan|%\s*\d+)/i.test(
+          const isDigitalOrTemplate =
+            /\b(printable|digital\s*download|instant\s*download|editable|template|canva|svg|png|pdf|clipart|preset|wallpaper|dijital|şablon|yazdırılabilir|indirilebilir|gift\s*tags?|treat\s*tags?|favor\s*tags?|labels?|invitations?|davetiye)\b/i.test(
+              card.title,
+            );
+
+          const hasSpecOrPack =
+            /(\d+([.,]\d+)?\s*['’]?(?:cm|mm|m|mt|metre|kg|gr|g|ml|lt|l|w|watt|mah|gb|adet|li|lı|lu|lü|set|parça|hız|mod|ay|yaş|oz|fl\s?oz|inch|inches|in|lb|lbs|ft|pc|pcs|pack|ct|count|pages?|sheets?)\b|\b\d+\s*[x×]\s*\d+\b|\bset\s+of\s+\d+\b|\bbundle\b|yenidoğan|%\s*\d+)/i.test(
               card.title,
             );
 
@@ -778,9 +783,9 @@ export function App() {
             quickScore -= 15;
             issues.push('Başlıkta yanıltıcı mutlak ifade var');
           }
-          if (!hasSpecOrAgeOrPack) {
+          if (!isDigitalOrTemplate && !hasSpecOrPack) {
             quickScore -= 10;
-            issues.push('Başlıkta yaş/beden/ölçü/adet ayırt edicisi yok');
+            issues.push('Başlıkta ölçü, adet veya ayırt edici detay yok');
           }
           if (card.rating !== undefined && card.rating < 4.2) {
             quickScore -= card.rating < 3.8 ? 25 : 14;
