@@ -87,7 +87,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           sendResponse({ ok: false, error: 'Sekme açılamadı' });
           return;
         }
-        // Wait until tab finishes loading (max 15s)
+        // Wait until tab finishes loading (max 15s), handling already-complete cached tabs immediately
         await new Promise<void>((resolve) => {
           let done = false;
           const finish = () => {
@@ -102,6 +102,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           };
           const timer = setTimeout(finish, 15000);
           chrome.tabs.onUpdated.addListener(onUpdated);
+          chrome.tabs.get(createdTabId!, (current) => {
+            if (current?.status === 'complete') finish();
+          });
         });
         // Give SPA frameworks a brief settle window
         await new Promise((r) => setTimeout(r, 900));

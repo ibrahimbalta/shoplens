@@ -526,7 +526,16 @@ export function App() {
     setExtracted(payload);
     if (extras) {
       setPageExtras(extras);
-      if (extras.priceTry) setSalePrice(extras.priceTry);
+      if (extras.priceTry && extras.priceTry > 0) {
+        const curr = (extras.currency || 'TRY').toUpperCase();
+        if (curr === 'USD' && usdTryRate > 0) {
+          setSalePrice(Number((extras.priceTry * usdTryRate).toFixed(2)));
+        } else if (curr === 'EUR' && eurTryRate > 0) {
+          setSalePrice(Number((extras.priceTry * eurTryRate).toFixed(2)));
+        } else {
+          setSalePrice(extras.priceTry);
+        }
+      }
       // Local Price History Tracker (zero server cost!)
       const hist = await loadPriceHistory();
       const delta = computePriceDelta(hist, payload.pageUrl, extras.priceTry, extras.currency);
@@ -754,6 +763,7 @@ export function App() {
     setError(null);
     setModeNote(null);
     setWarnings([]);
+    setPageExtras(null);
     setVisionResult(null);
     setVisionError(null);
 
@@ -1242,7 +1252,7 @@ export function App() {
     const slug = slugifyFilename(storeUrlInfo || 'magaza-tarama');
     downloadCsvFile(
       `shoplens-magaza-${slug}.csv`,
-      ['Marka', 'Ürün Adı', 'Fiyat (TL)', 'Yıldız', 'Ön Kontrol Puanı', 'Uyarı', 'URL'],
+      ['Marka', 'Ürün Adı', `Fiyat (${formatCurrencyLabel(storeCurrency)})`, 'Yıldız', 'Ön Kontrol Puanı', 'Uyarı', 'URL'],
       storeCards.map((c) => [
         c.brand ?? '',
         c.title,
@@ -1261,7 +1271,7 @@ export function App() {
     const slug = slugifyFilename(extracted?.product.title || 'piyasa-fiyatlari');
     downloadCsvFile(
       `shoplens-piyasa-${slug}.csv`,
-      ['Tür', 'Mağaza / Marka', 'Ürün / Teklif', 'Fiyat (TL)', 'Puan', 'URL'],
+      ['Tür', 'Mağaza / Marka', 'Ürün / Teklif', `Fiyat (${formatCurrencyLabel(pageExtras?.currency)})`, 'Puan', 'URL'],
       [
         ...otherSellers.map((s) => [
           'Diğer Satıcı',

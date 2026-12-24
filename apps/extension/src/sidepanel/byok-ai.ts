@@ -476,6 +476,7 @@ export interface CompareSummaryInput {
   qualityScore: number;
   seoScore: number;
   priceTry: number | null;
+  currency?: string;
   imageCount: number;
   descLength: number;
   findingCount: number;
@@ -488,7 +489,7 @@ export async function runByokCompareAdvice(
 ): Promise<
   { ok: true; data: { headline: string; actions: string[]; usedModel: string } } | { ok: false; error: string }
 > {
-  const systemPrompt = `Sen Türkiye e-ticaret pazaryeri büyüme uzmanısın.
+  const systemPrompt = `Sen e-ticaret pazaryeri büyüme uzmanısın.
 Ürün A (satıcının kendi ilanı) ile Rakip B ilanını karşılaştırıp satıcının Rakip B'yi dönüşüm, kalite ve SEO açısından nasıl geçebileceğini 3-4 somut Türkçe aksiyon maddesiyle yaz.
 Yalnızca geçerli JSON döndür:
 {
@@ -496,8 +497,10 @@ Yalnızca geçerli JSON döndür:
   "actions": ["Somut aksiyon 1", "Somut aksiyon 2", "Somut aksiyon 3"]
 }`;
 
-  const userPrompt = `Ürün A (Benim): ${productA.title} | Kalite: ${productA.qualityScore}/100 | SEO: ${productA.seoScore}/100 | Fiyat: ${productA.priceTry ?? 'Bilinmiyor'} TL | Görsel: ${productA.imageCount} | Açıklama: ${productA.descLength} krk | Hata: ${productA.findingCount}
-Rakip B: ${productB.title} | Kalite: ${productB.qualityScore}/100 | SEO: ${productB.seoScore}/100 | Fiyat: ${productB.priceTry ?? 'Bilinmiyor'} TL | Görsel: ${productB.imageCount} | Açıklama: ${productB.descLength} krk | Hata: ${productB.findingCount}`;
+  const fmtPrice = (p: CompareSummaryInput) =>
+    p.priceTry !== null ? `${p.priceTry} ${(p.currency || 'TRY').toUpperCase()}` : 'Bilinmiyor';
+  const userPrompt = `Ürün A (Benim): ${productA.title} | Kalite: ${productA.qualityScore}/100 | SEO: ${productA.seoScore}/100 | Fiyat: ${fmtPrice(productA)} | Görsel: ${productA.imageCount} | Açıklama: ${productA.descLength} krk | Hata: ${productA.findingCount}
+Rakip B: ${productB.title} | Kalite: ${productB.qualityScore}/100 | SEO: ${productB.seoScore}/100 | Fiyat: ${fmtPrice(productB)} | Görsel: ${productB.imageCount} | Açıklama: ${productB.descLength} krk | Hata: ${productB.findingCount}`;
 
   const res = await callProviderJson(cfg, systemPrompt, userPrompt);
   if (!res.ok) return res;
