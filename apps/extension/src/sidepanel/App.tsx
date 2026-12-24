@@ -86,6 +86,15 @@ import {
   savePriceHistory,
   type PriceDelta,
 } from './price-tracker';
+import {
+  tr,
+  translateAuditCategory,
+  translateCheckupStatus,
+  translateImageNote,
+  translateModeNote,
+  translatePlanBadge,
+  translateSectorLabel,
+} from './i18n';
 
 const MARKETPLACE_DISPLAY_LABELS: Record<MarketplaceType, string> = {
   TRENDYOL: 'Trendyol',
@@ -1190,69 +1199,113 @@ export function App() {
 
         return [
           {
-            label: 'Başlık & Marka',
+            label: tr(lang, 'Başlık & Marka', 'Title & Brand'),
             detail:
               titleLen >= 25 && extracted.product.brand
-                ? `${titleLen} krk • ${extracted.product.brand}`
+                ? `${titleLen} ${tr(lang, 'krk', 'chars')} • ${extracted.product.brand}`
                 : !extracted.product.brand
-                  ? 'Marka bilgisi eksik'
-                  : `Başlık kısa (${titleLen} krk — öneri 40–90 krk)`,
+                  ? tr(lang, 'Marka bilgisi eksik', 'Brand missing')
+                  : tr(
+                      lang,
+                      `Başlık kısa (${titleLen} krk — öneri 40–90 krk)`,
+                      `Short title (${titleLen} chars — aim for 40–90)`,
+                    ),
             status: titleLen >= 25 && extracted.product.brand ? 'ok' : titleLen < 12 ? 'fail' : 'warn',
           },
           {
-            label: 'Açıklama Derinliği',
+            label: tr(lang, 'Açıklama Derinliği', 'Description Depth'),
             detail:
               descLen >= 200
-                ? `${descLen} karakter — bilgilendirici`
+                ? tr(lang, `${descLen} karakter — bilgilendirici`, `${descLen} chars — informative`)
                 : descLen >= 60
-                  ? `${descLen} karakter — daha fazla detay ekleyin`
-                  : `${descLen} karakter — çok kısa / okunamadı`,
+                  ? tr(
+                      lang,
+                      `${descLen} karakter — daha fazla detay ekleyin`,
+                      `${descLen} chars — add more detail`,
+                    )
+                  : tr(
+                      lang,
+                      `${descLen} karakter — çok kısa / okunamadı`,
+                      `${descLen} chars — too short / unreadable`,
+                    ),
             status: descLen >= 200 ? 'ok' : descLen >= 60 ? 'warn' : 'fail',
           },
           {
-            label: 'Teknik Özellik Tablosu',
+            label: tr(lang, 'Teknik Özellik Tablosu', 'Specifications Table'),
             detail:
               attrCount >= 3
-                ? `${attrCount} özellik${hasDims ? ' (ölçü/kapasite dahil)' : ''}`
+                ? tr(
+                    lang,
+                    `${attrCount} özellik${hasDims ? ' (ölçü/kapasite dahil)' : ''}`,
+                    `${attrCount} specs${hasDims ? ' (dimensions included)' : ''}`,
+                  )
                 : attrCount > 0
-                  ? `Sadece ${attrCount} özellik — tablo genişletilmeli`
-                  : 'Özellik tablosu okunamadı',
+                  ? tr(
+                      lang,
+                      `Sadece ${attrCount} özellik — tablo genişletilmeli`,
+                      `Only ${attrCount} specs — expand table`,
+                    )
+                  : tr(lang, 'Özellik tablosu okunamadı', 'No specifications table found'),
             status: attrCount >= 3 ? 'ok' : attrCount > 0 ? 'warn' : 'fail',
           },
           {
-            label: 'Çelişki & İade Riski',
+            label: tr(lang, 'Çelişki & İade Riski', 'Consistency & Return Risk'),
             detail:
               criticalCount > 0
-                ? `${criticalCount} kritik, ${highCount} yüksek bulgu`
+                ? tr(
+                    lang,
+                    `${criticalCount} kritik, ${highCount} yüksek bulgu`,
+                    `${criticalCount} critical, ${highCount} high findings`,
+                  )
                 : highCount > 0
-                  ? `${highCount} yüksek öncelikli uyarı`
+                  ? tr(
+                      lang,
+                      `${highCount} yüksek öncelikli uyarı`,
+                      `${highCount} high-priority warnings`,
+                    )
                   : findings.length > 0
-                    ? `${findings.length} küçük iyileştirme önerisi`
-                    : 'Kritik çelişki yok',
+                    ? tr(
+                        lang,
+                        `${findings.length} küçük iyileştirme önerisi`,
+                        `${findings.length} minor improvements`,
+                      )
+                    : tr(lang, 'Kritik çelişki yok', 'No critical conflicts'),
             status: criticalCount > 0 ? 'fail' : highCount > 0 ? 'warn' : 'ok',
           },
           {
-            label: 'Görsel Adedi & Kalitesi',
+            label: tr(lang, 'Görsel Adedi & Kalitesi', 'Image Count & Quality'),
             detail:
               imgCount === 0
-                ? 'Ürün görseli okunamadı'
+                ? tr(lang, 'Ürün görseli okunamadı', 'No product images found')
                 : lowResCount > 0
-                  ? `${imgCount} görsel (${lowResCount} düşük çözünürlük)`
+                  ? tr(
+                      lang,
+                      `${imgCount} görsel (${lowResCount} düşük çözünürlük)`,
+                      `${imgCount} images (${lowResCount} low resolution)`,
+                    )
                   : imgCount >= 4
-                    ? `${imgCount} görsel${hdCount > 0 ? ` (${hdCount} HD)` : ''}`
-                    : `${imgCount} görsel (en az 4–6 önerilir)`,
+                    ? tr(
+                        lang,
+                        `${imgCount} görsel${hdCount > 0 ? ` (${hdCount} HD)` : ''}`,
+                        `${imgCount} images${hdCount > 0 ? ` (${hdCount} HD)` : ''}`,
+                      )
+                    : tr(
+                        lang,
+                        `${imgCount} görsel (en az 4–6 önerilir)`,
+                        `${imgCount} images (4–6+ recommended)`,
+                      ),
             status: imgCount === 0 || lowResCount > 0 ? 'warn' : imgCount >= 4 ? 'ok' : 'warn',
           },
           {
-            label: 'Fiyat & Stok Bilgisi',
+            label: tr(lang, 'Fiyat & Stok Bilgisi', 'Price & Stock Status'),
             detail: [
               pageExtras?.priceTry
                 ? `${pageExtras.priceTry.toLocaleString('tr-TR')} ${formatCurrencyLabel(pageExtras.currency)}`
-                : 'Fiyat okunamadı',
+                : tr(lang, 'Fiyat okunamadı', 'Price unreadable'),
               pageExtras?.inStock === true
-                ? 'Stokta'
+                ? tr(lang, 'Stokta', 'In Stock')
                 : pageExtras?.inStock === false
-                  ? 'Stok Tükendi'
+                  ? tr(lang, 'Stok Tükendi', 'Out of Stock')
                   : null,
             ]
               .filter(Boolean)
@@ -1265,15 +1318,27 @@ export function App() {
                   : 'warn',
           },
           {
-            label: 'Güven Sinyalleri (İade / Kargo)',
+            label: tr(lang, 'Güven Sinyalleri (İade / Kargo)', 'Trust Signals (Returns / Shipping)'),
             detail:
               pageExtras?.hasReturnPolicy && pageExtras?.hasShippingInfo
-                ? 'İade ve kargo bilgisi sayfada mevcut'
+                ? tr(lang, 'İade ve kargo bilgisi sayfada mevcut', 'Return & shipping info visible')
                 : pageExtras?.hasShippingInfo
-                  ? 'Kargo var, iade/garanti vurgusu eksik'
+                  ? tr(
+                      lang,
+                      'Kargo var, iade/garanti vurgusu eksik',
+                      'Shipping visible, return/warranty missing',
+                    )
                   : pageExtras?.hasReturnPolicy
-                    ? 'İade var, kargo/teslimat vurgusu eksik'
-                    : 'İade ve kargo bilgisi belirgin değil',
+                    ? tr(
+                        lang,
+                        'İade var, kargo/teslimat vurgusu eksik',
+                        'Returns visible, shipping info missing',
+                      )
+                    : tr(
+                        lang,
+                        'İade ve kargo bilgisi belirgin değil',
+                        'Return & shipping info not clear',
+                      ),
             status:
               pageExtras?.hasReturnPolicy && pageExtras?.hasShippingInfo
                 ? 'ok'
@@ -1284,8 +1349,12 @@ export function App() {
           ...(pageExtras?.rating !== undefined
             ? [
                 {
-                  label: 'Müşteri Puanı',
-                  detail: `★ ${pageExtras.rating.toFixed(1)}${pageExtras.reviewCount ? ` (${pageExtras.reviewCount} yorum)` : ''}`,
+                  label: tr(lang, 'Müşteri Puanı', 'Customer Rating'),
+                  detail: `★ ${pageExtras.rating.toFixed(1)}${
+                    pageExtras.reviewCount
+                      ? ` (${pageExtras.reviewCount} ${tr(lang, 'yorum', 'reviews')})`
+                      : ''
+                  }`,
                   status: (pageExtras.rating >= 4.2 ? 'ok' : pageExtras.rating >= 3.8 ? 'warn' : 'fail') as
                     | 'ok'
                     | 'warn'
@@ -1336,9 +1405,9 @@ export function App() {
                   ? 'bg-emerald-300 text-[#0B3B36]'
                   : 'bg-white/15 text-emerald-100 hover:bg-white/25'
               }`}
-              title="Lisans ve Paket Durumu"
+              title={tr(lang, 'Lisans ve Paket Durumu', 'License & Plan Status')}
             >
-              {planBadgeLabel}
+              {translatePlanBadge(lang, planBadgeLabel)}
             </button>
             {isPro && aiMode === 'byok' && byokApiKey.trim() && (
               <span className="inline-flex items-center gap-0.5 rounded bg-amber-400/25 border border-amber-300/40 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-200">
@@ -1354,7 +1423,7 @@ export function App() {
               className={`rounded-md p-1.5 ${
                 tab === 'history' ? 'bg-white text-[#0B3B36]' : 'text-emerald-100 hover:bg-white/10'
               }`}
-              title="Denetim Geçmişi"
+              title={tr(lang, 'Denetim Geçmişi', 'Audit History')}
             >
               <History className="h-3.5 w-3.5" />
             </button>
@@ -1364,7 +1433,7 @@ export function App() {
               className={`rounded-md p-1.5 ${
                 tab === 'settings' ? 'bg-white text-[#0B3B36]' : 'text-emerald-100 hover:bg-white/10'
               }`}
-              title="Ayarlar"
+              title={tr(lang, 'Ayarlar', 'Settings')}
             >
               <Settings className="h-3.5 w-3.5" />
             </button>
@@ -1447,7 +1516,9 @@ export function App() {
 
             <div className="rounded-xl border border-zinc-200 bg-white p-3.5 grid grid-cols-2 gap-2.5 text-xs">
               <label className="space-y-1">
-                <span className="text-[10px] font-semibold text-zinc-500">Satış Fiyatı (TL)</span>
+                <span className="text-[10px] font-semibold text-zinc-500">
+                  {tr(lang, 'Satış Fiyatı (TL)', 'Sale Price (TL)')}
+                </span>
                 <input
                   type="number"
                   value={salePrice}
@@ -1456,7 +1527,9 @@ export function App() {
                 />
               </label>
               <label className="space-y-1">
-                <span className="text-[10px] font-semibold text-zinc-500">Alış Maliyeti (TL)</span>
+                <span className="text-[10px] font-semibold text-zinc-500">
+                  {tr(lang, 'Alış Maliyeti (TL)', 'Unit Cost (TL)')}
+                </span>
                 <input
                   type="number"
                   value={unitCost}
@@ -1465,7 +1538,9 @@ export function App() {
                 />
               </label>
               <label className="space-y-1">
-                <span className="text-[10px] font-semibold text-zinc-500">Komisyon (%)</span>
+                <span className="text-[10px] font-semibold text-zinc-500">
+                  {tr(lang, 'Komisyon (%)', 'Commission (%)')}
+                </span>
                 <input
                   type="number"
                   value={commissionPct}
@@ -1474,7 +1549,9 @@ export function App() {
                 />
               </label>
               <label className="space-y-1">
-                <span className="text-[10px] font-semibold text-zinc-500">Gidiş Kargo (TL)</span>
+                <span className="text-[10px] font-semibold text-zinc-500">
+                  {tr(lang, 'Gidiş Kargo (TL)', 'Shipping Cost (TL)')}
+                </span>
                 <input
                   type="number"
                   value={shippingCost}
@@ -1483,7 +1560,9 @@ export function App() {
                 />
               </label>
               <label className="space-y-1">
-                <span className="text-[10px] font-semibold text-zinc-500">İade Kargo+Paket (TL)</span>
+                <span className="text-[10px] font-semibold text-zinc-500">
+                  {tr(lang, 'İade Kargo+Paket (TL)', 'Return Shipping (TL)')}
+                </span>
                 <input
                   type="number"
                   value={returnCost}
@@ -1492,7 +1571,9 @@ export function App() {
                 />
               </label>
               <label className="space-y-1">
-                <span className="text-[10px] font-semibold text-zinc-500">Tahmini İade (%)</span>
+                <span className="text-[10px] font-semibold text-zinc-500">
+                  {tr(lang, 'Tahmini İade (%)', 'Est. Return Rate (%)')}
+                </span>
                 <input
                   type="number"
                   value={returnRatePct}
@@ -1501,7 +1582,9 @@ export function App() {
                 />
               </label>
               <label className="space-y-1">
-                <span className="text-[10px] font-semibold text-zinc-500">Reklam (%)</span>
+                <span className="text-[10px] font-semibold text-zinc-500">
+                  {tr(lang, 'Reklam (%)', 'Ad Spend (%)')}
+                </span>
                 <input
                   type="number"
                   value={adSpendPct}
@@ -1510,7 +1593,9 @@ export function App() {
                 />
               </label>
               <label className="space-y-1">
-                <span className="text-[10px] font-semibold text-zinc-500">Hizmet Bedeli (TL)</span>
+                <span className="text-[10px] font-semibold text-zinc-500">
+                  {tr(lang, 'Hizmet Bedeli (TL)', 'Service Fee (TL)')}
+                </span>
                 <input
                   type="number"
                   step="0.01"
@@ -1520,7 +1605,9 @@ export function App() {
                 />
               </label>
               <label className="space-y-1">
-                <span className="text-[10px] font-semibold text-zinc-500">Stopaj (%)</span>
+                <span className="text-[10px] font-semibold text-zinc-500">
+                  {tr(lang, 'Stopaj (%)', 'Withholding Tax (%)')}
+                </span>
                 <input
                   type="number"
                   step="0.1"
@@ -1530,7 +1617,9 @@ export function App() {
                 />
               </label>
               <label className="space-y-1">
-                <span className="text-[10px] font-semibold text-zinc-500">KDV Oranı (%)</span>
+                <span className="text-[10px] font-semibold text-zinc-500">
+                  {tr(lang, 'KDV Oranı (%)', 'VAT Rate (%)')}
+                </span>
                 <select
                   value={vatPct}
                   onChange={(e) => setVatPct(Number(e.target.value))}
@@ -1552,7 +1641,9 @@ export function App() {
                     : 'border-rose-200 bg-rose-50'
                 }`}
               >
-                <div className="text-[10px] font-semibold text-zinc-600">Sipariş Başı Net Kâr</div>
+                <div className="text-[10px] font-semibold text-zinc-600">
+                  {tr(lang, 'Sipariş Başı Net Kâr', 'Net Profit per Order')}
+                </div>
                 <div
                   className={`mt-1 font-mono text-lg font-extrabold ${
                     netProfitPerSale >= 0 ? 'text-emerald-800' : 'text-rose-700'
@@ -1560,11 +1651,15 @@ export function App() {
                 >
                   {netProfitPerSale.toFixed(2)} TL
                 </div>
-                <div className="text-[10px] text-zinc-500">Marj: %{profitMarginPct.toFixed(1)}</div>
+                <div className="text-[10px] text-zinc-500">
+                  {tr(lang, 'Marj', 'Margin')}: %{profitMarginPct.toFixed(1)}
+                </div>
               </div>
 
               <div className="rounded-xl border border-zinc-200 bg-white p-3">
-                <div className="text-[10px] font-semibold text-zinc-600">İade Dahil Net Kâr</div>
+                <div className="text-[10px] font-semibold text-zinc-600">
+                  {tr(lang, 'İade Dahil Net Kâr', 'Profit After Returns')}
+                </div>
                 <div
                   className={`mt-1 font-mono text-lg font-extrabold ${
                     effectiveProfitAfterReturns >= 0 ? 'text-[#0B3B36]' : 'text-rose-700'
@@ -1572,15 +1667,26 @@ export function App() {
                 >
                   {effectiveProfitAfterReturns.toFixed(2)} TL
                 </div>
-                <div className="text-[10px] text-zinc-500">Başabaş: {breakEvenPrice} TL</div>
+                <div className="text-[10px] text-zinc-500">
+                  {tr(lang, 'Başabaş', 'Break-even')}: {breakEvenPrice} TL
+                </div>
               </div>
             </div>
 
             {salesWipedByOneReturn !== null && (
               <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
-                <strong>İade Etkisi:</strong> Bu üründe yaşanacak <strong>1 gereksiz iade</strong>,
-                yaklaşık <strong>{salesWipedByOneReturn} başarılı siparişin</strong> net kârını
-                siler!
+                {lang === 'en' ? (
+                  <>
+                    <strong>Return Impact:</strong> <strong>1 unnecessary return</strong> wipes out
+                    the profit of ~<strong>{salesWipedByOneReturn} successful orders</strong>!
+                  </>
+                ) : (
+                  <>
+                    <strong>İade Etkisi:</strong> Bu üründe yaşanacak <strong>1 gereksiz iade</strong>,
+                    yaklaşık <strong>{salesWipedByOneReturn} başarılı siparişin</strong> net kârını
+                    siler!
+                  </>
+                )}
               </div>
             )}
 
@@ -1654,11 +1760,22 @@ export function App() {
         {tab === 'reviews' && (
           <div className="space-y-3">
             <div className="rounded-xl border border-zinc-200 bg-white p-3">
-              <div className="text-xs font-bold text-zinc-900">Yorum &amp; Soru Analizi</div>
+              <div className="text-xs font-bold text-zinc-900">
+                {tr(lang, 'Yorum & Soru Analizi', 'Review & Q&A Analysis')}
+              </div>
               <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">
-                Sayfadaki müşteri yorumlarını okuyup <strong>neyin sevildiğini</strong>,{' '}
-                <strong>hangi şikâyetlerin çıktığını</strong> ve ilana ekleyebileceğiniz hazır notu
-                çıkarır.
+                {lang === 'en' ? (
+                  <>
+                    Reads customer reviews on the page to surface <strong>what buyers love</strong>,{' '}
+                    <strong>recurring complaints</strong>, and a ready-to-paste FAQ block.
+                  </>
+                ) : (
+                  <>
+                    Sayfadaki müşteri yorumlarını okuyup <strong>neyin sevildiğini</strong>,{' '}
+                    <strong>hangi şikâyetlerin çıktığını</strong> ve ilana ekleyebileceğiniz hazır notu
+                    çıkarır.
+                  </>
+                )}
               </p>
             </div>
 
@@ -1671,8 +1788,8 @@ export function App() {
               <MessageSquareText className="h-4 w-4" />
               <span>
                 {reviewLoading
-                  ? 'Yorum ve Sorular Analiz Ediliyor...'
-                  : 'Sayfadaki Yorum & Soruları Tara'}
+                  ? tr(lang, 'Yorum ve Sorular Analiz Ediliyor...', 'Analyzing Reviews & Q&A...')
+                  : tr(lang, 'Sayfadaki Yorum & Soruları Tara', 'Scan Reviews & Q&A on Page')}
               </span>
             </button>
 
@@ -1683,26 +1800,32 @@ export function App() {
                     <div className="font-mono text-base font-extrabold text-emerald-900">
                       {faqResult.insights.positiveCount}
                     </div>
-                    <div className="text-[10px] font-semibold text-emerald-800">Olumlu</div>
+                    <div className="text-[10px] font-semibold text-emerald-800">
+                      {tr(lang, 'Olumlu', 'Positive')}
+                    </div>
                   </div>
                   <div className="rounded-xl border border-rose-200 bg-rose-50 py-2 px-1">
                     <div className="font-mono text-base font-extrabold text-rose-900">
                       {faqResult.insights.complaintCount}
                     </div>
-                    <div className="text-[10px] font-semibold text-rose-800">Şikâyet</div>
+                    <div className="text-[10px] font-semibold text-rose-800">
+                      {tr(lang, 'Şikâyet', 'Complaints')}
+                    </div>
                   </div>
                   <div className="rounded-xl border border-sky-200 bg-sky-50 py-2 px-1">
                     <div className="font-mono text-base font-extrabold text-sky-900">
                       {faqResult.insights.questionCount}
                     </div>
-                    <div className="text-[10px] font-semibold text-sky-800">Soru</div>
+                    <div className="text-[10px] font-semibold text-sky-800">
+                      {tr(lang, 'Soru', 'Questions')}
+                    </div>
                   </div>
                 </div>
 
                 {faqResult.insights.complaintWarnings.length > 0 && (
                   <div className="rounded-xl border border-rose-200 bg-white p-3 space-y-1.5">
                     <div className="text-[11px] font-bold text-rose-800">
-                      Şikâyet &amp; İade Riski Görülen Yorumlar
+                      {tr(lang, 'Şikâyet & İade Riski Görülen Yorumlar', 'Complaints & Return Risks')}
                     </div>
                     <ul className="space-y-1.5">
                       {faqResult.insights.complaintWarnings.map((q, i) => (
@@ -1720,7 +1843,7 @@ export function App() {
                 {faqResult.insights.customerQuestions.length > 0 && (
                   <div className="rounded-xl border border-sky-200 bg-white p-3 space-y-1.5">
                     <div className="text-[11px] font-bold text-sky-900">
-                      Müşterilerin Sorduğu Sorular
+                      {tr(lang, 'Müşterilerin Sorduğu Sorular', 'Customer Questions')}
                     </div>
                     <ul className="space-y-1.5">
                       {faqResult.insights.customerQuestions.map((q, i) => (
@@ -1738,7 +1861,7 @@ export function App() {
                 {faqResult.insights.positiveHighlights.length > 0 && (
                   <div className="rounded-xl border border-emerald-200 bg-white p-3 space-y-1.5">
                     <div className="text-[11px] font-bold text-emerald-900">
-                      Müşterilerin En Sevdiği Yönler
+                      {tr(lang, 'Müşterilerin En Sevdiği Yönler', 'What Buyers Love')}
                     </div>
                     <ul className="space-y-1.5">
                       {faqResult.insights.positiveHighlights.map((q, i) => (
@@ -1759,7 +1882,7 @@ export function App() {
               <div className="rounded-xl bg-[#0B3B36] text-white p-3.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-emerald-300">
-                    İlana Yapıştırılacak Hazır Metin
+                    {tr(lang, 'İlana Yapıştırılacak Hazır Metin', 'Ready-to-Paste Listing FAQ')}
                   </span>
                   <button
                     type="button"
@@ -1767,7 +1890,9 @@ export function App() {
                     className="inline-flex items-center gap-1 rounded bg-white px-2.5 py-1 text-[10px] font-bold text-[#0B3B36] shrink-0"
                   >
                     {copiedKey === 'faq' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                    <span>{copiedKey === 'faq' ? 'Kopyalandı' : 'Kopyala'}</span>
+                    <span>
+                      {copiedKey === 'faq' ? tr(lang, 'Kopyalandı', 'Copied') : tr(lang, 'Kopyala', 'Copy')}
+                    </span>
                   </button>
                 </div>
                 {faqResult.detectedTopics.length > 0 && (
@@ -1794,15 +1919,23 @@ export function App() {
             >
               <summary className="cursor-pointer text-[11px] font-bold text-zinc-700">
                 {extractedReviewCount && extractedReviewCount > 0
-                  ? `Okunan ham yorumları gör / düzenle (${extractedReviewCount})`
-                  : 'Elle yorum veya soru yapıştır'}
+                  ? tr(
+                      lang,
+                      `Okunan ham yorumları gör / düzenle (${extractedReviewCount})`,
+                      `View / edit extracted reviews (${extractedReviewCount})`,
+                    )
+                  : tr(lang, 'Elle yorum veya soru yapıştır', 'Paste reviews or questions manually')}
               </summary>
               <div className="pt-2 space-y-2">
                 <textarea
                   rows={4}
                   value={reviewsInput}
                   onChange={(e) => setReviewsInput(e.target.value)}
-                  placeholder="Her satıra bir müşteri yorumu veya sorusu..."
+                  placeholder={tr(
+                    lang,
+                    'Her satıra bir müşteri yorumu veya sorusu...',
+                    'One customer review or question per line...',
+                  )}
                   className="w-full rounded-lg border border-zinc-300 p-2 text-xs"
                 />
                 <button
@@ -1810,7 +1943,7 @@ export function App() {
                   onClick={handleGenerateFaqManual}
                   className="w-full rounded-lg bg-zinc-900 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
                 >
-                  Bu Yorumları Analiz Et
+                  {tr(lang, 'Bu Yorumları Analiz Et', 'Analyze These Reviews')}
                 </button>
               </div>
             </details>
@@ -1826,62 +1959,71 @@ export function App() {
                 onClick={() => pinForCompare('A')}
                 className="rounded-xl border border-emerald-300 bg-emerald-50 py-2 text-[11px] font-bold text-[#0B3B36] hover:bg-emerald-100"
               >
-                + Ürün A Olarak Sabitle
+                {tr(lang, '+ Ürün A Olarak Sabitle', '+ Pin as Product A')}
               </button>
               <button
                 type="button"
                 onClick={() => pinForCompare('B')}
                 className="rounded-xl border border-sky-300 bg-sky-50 py-2 text-[11px] font-bold text-sky-900 hover:bg-sky-100"
               >
-                + Rakip B Olarak Sabitle
+                {tr(lang, '+ Rakip B Olarak Sabitle', '+ Pin as Competitor B')}
               </button>
             </div>
 
             {!compareA && !compareB ? (
               <div className="rounded-xl border border-zinc-200 bg-white p-5 text-center text-xs text-zinc-500">
-                Önce <strong>Ürün</strong> sekmesinden kendi ürününüzü denetleyip <strong>A</strong>{' '}
-                olarak sabitleyin; ardından rakip ürüne geçip denetleyerek <strong>B</strong> olarak
-                sabitleyin. İki ilan yan yana kıyaslanır.
+                {lang === 'en' ? (
+                  <>
+                    Audit your product in <strong>Product</strong> and pin it as <strong>A</strong>;
+                    then audit a competitor and pin it as <strong>B</strong> to compare side by side.
+                  </>
+                ) : (
+                  <>
+                    Önce <strong>Ürün</strong> sekmesinden kendi ürününüzü denetleyip <strong>A</strong>{' '}
+                    olarak sabitleyin; ardından rakip ürüne geçip denetleyerek <strong>B</strong> olarak
+                    sabitleyin. İki ilan yan yana kıyaslanır.
+                  </>
+                )}
               </div>
             ) : (
               <div className="rounded-xl border border-zinc-200 bg-white overflow-hidden text-xs">
                 <div className="grid grid-cols-3 bg-zinc-50 border-b border-zinc-200 font-bold text-[10px] uppercase text-zinc-500">
-                  <div className="p-2.5">Metrik</div>
+                  <div className="p-2.5">{tr(lang, 'Metrik', 'Metric')}</div>
                   <div className="p-2.5 text-emerald-800 truncate">
-                    A: {compareA?.title.slice(0, 16) ?? 'Boş'}
+                    A: {compareA?.title.slice(0, 16) ?? tr(lang, 'Boş', 'Empty')}
                   </div>
                   <div className="p-2.5 text-sky-800 truncate">
-                    B: {compareB?.title.slice(0, 16) ?? 'Boş'}
+                    B: {compareB?.title.slice(0, 16) ?? tr(lang, 'Boş', 'Empty')}
                   </div>
                 </div>
                 {[
                   {
-                    label: 'Kalite Puanı',
+                    label: tr(lang, 'Kalite Puanı', 'Quality Score'),
                     a: compareA ? `${compareA.qualityScore}/100` : '—',
                     b: compareB ? `${compareB.qualityScore}/100` : '—',
                   },
                   {
-                    label: 'SEO & Satış',
+                    label: tr(lang, 'SEO & Satış', 'SEO & Sales'),
                     a: compareA ? `${compareA.seoScore}/100` : '—',
                     b: compareB ? `${compareB.seoScore}/100` : '—',
                   },
                   {
-                    label: 'Fiyat',
+                    label: tr(lang, 'Fiyat', 'Price'),
                     a: compareA?.priceTry ? `${compareA.priceTry} TL` : '—',
                     b: compareB?.priceTry ? `${compareB.priceTry} TL` : '—',
                   },
                   {
-                    label: 'Görsel Sayısı',
-                    a: compareA ? `${compareA.imageCount} adet` : '—',
-                    b: compareB ? `${compareB.imageCount} adet` : '—',
+                    label: tr(lang, 'Görsel Sayısı', 'Image Count'),
+                    a: compareA ? `${compareA.imageCount} ${tr(lang, 'adet', 'pcs')}` : '—',
+                    b: compareB ? `${compareB.imageCount} ${tr(lang, 'adet', 'pcs')}` : '—',
                   },
                   {
-                    label: 'Açıklama',
-                    a: compareA ? `${compareA.descLength} krk` : '—',
-                    b: compareB ? `${compareB.descLength} krk` : '—',
+                    label: tr(lang, 'Açıklama', 'Description'),
+                    a: compareA ? `${compareA.descLength} ${tr(lang, 'krk', 'chars')}` : '—',
+                    b: compareB ? `${compareB.descLength} ${tr(lang, 'krk', 'chars')}` : '—',
                   },
                   {
-                    label: 'Açık Hata',
+                    label: tr(lang, 'Açık Hata', 'Open Issues'),
                     a: compareA ? `${compareA.findingCount}` : '—',
                     b: compareB ? `${compareB.findingCount}` : '—',
                   },
@@ -1909,15 +2051,17 @@ export function App() {
                   <Sparkles className="h-3.5 w-3.5 text-amber-300" />
                   <span>
                     {compareAiLoading
-                      ? 'AI Strateji Hazırlıyor...'
-                      : 'Rakibi Nasıl Geçerim? (AI Öneri)'}
+                      ? tr(lang, 'AI Strateji Hazırlıyor...', 'Generating AI Strategy...')
+                      : tr(lang, 'Rakibi Nasıl Geçerim? (AI Öneri)', 'How to Beat Competitor? (AI Advice)')}
                   </span>
                 </button>
 
                 {compareAdvice && (
                   <div className="rounded-xl border border-emerald-200 bg-white p-3.5 space-y-2">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-[#0B3B36]">AI Rekabet Özeti</span>
+                      <span className="text-xs font-bold text-[#0B3B36]">
+                        {tr(lang, 'AI Rekabet Özeti', 'AI Strategy Summary')}
+                      </span>
                       <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-900">
                         {compareAdvice.usedModel}
                       </span>
@@ -1953,11 +2097,17 @@ export function App() {
                     <KeyRound className="h-4 w-4" />
                   </div>
                   <div>
-                    <h2 className="text-sm font-bold text-zinc-900">Lisans &amp; Paket</h2>
+                    <h2 className="text-sm font-bold text-zinc-900">
+                      {tr(lang, 'Lisans & Paket', 'License & Plan')}
+                    </h2>
                     <p className="text-[10px] text-zinc-500">
                       {isPro
-                        ? `${license?.plan === 'TEAM' ? 'Ajans & Ekip' : 'ShopLens Pro'} • ${license?.activeDevices ?? 1}/${license?.maxDevices ?? 1} cihaz aktif`
-                        : `Ücretsiz Paket • Bugün ${usedToday}/${FREE_DAILY_AUDIT_LIMIT} denetim`}
+                        ? `${license?.plan === 'TEAM' ? tr(lang, 'Ajans & Ekip', 'Agency & Team') : 'ShopLens Pro'} • ${license?.activeDevices ?? 1}/${license?.maxDevices ?? 1} ${tr(lang, 'cihaz aktif', 'devices active')}`
+                        : tr(
+                            lang,
+                            `Ücretsiz Paket • Bugün ${usedToday}/${FREE_DAILY_AUDIT_LIMIT} denetim`,
+                            `Free Plan • ${usedToday}/${FREE_DAILY_AUDIT_LIMIT} audits today`,
+                          )}
                     </p>
                   </div>
                 </div>
@@ -1968,7 +2118,7 @@ export function App() {
                       : 'bg-zinc-100 text-zinc-600 border border-zinc-200'
                   }`}
                 >
-                  {planBadgeLabel}
+                  {translatePlanBadge(lang, planBadgeLabel)}
                 </span>
               </div>
 
@@ -1977,9 +2127,9 @@ export function App() {
                   <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[11px] text-emerald-950 space-y-0.5">
                     <div className="font-mono font-bold">{license.code}</div>
                     <div className="text-[10px] text-emerald-800">
-                      Son doğrulama:{' '}
-                      {new Date(license.verifiedAt).toLocaleDateString('tr-TR')} (7 günde bir
-                      otomatik kontrol edilir)
+                      {tr(lang, 'Son doğrulama:', 'Last verified:')}{' '}
+                      {new Date(license.verifiedAt).toLocaleDateString(lang === 'en' ? 'en-US' : 'tr-TR')}{' '}
+                      {tr(lang, '(7 günde bir otomatik kontrol edilir)', '(auto-checked every 7 days)')}
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
@@ -1989,7 +2139,9 @@ export function App() {
                       disabled={licenseBusy}
                       className="rounded-lg border border-[#0B3B36] bg-white py-1.5 text-[11px] font-semibold text-[#0B3B36] hover:bg-emerald-50 disabled:opacity-50"
                     >
-                      {licenseBusy ? 'Kontrol...' : 'Şimdi Doğrula'}
+                      {licenseBusy
+                        ? tr(lang, 'Kontrol...', 'Checking...')
+                        : tr(lang, 'Şimdi Doğrula', 'Verify Now')}
                     </button>
                     <button
                       type="button"
@@ -1997,7 +2149,7 @@ export function App() {
                       disabled={licenseBusy}
                       className="rounded-lg border border-rose-200 bg-rose-50 py-1.5 text-[11px] font-semibold text-rose-800 hover:bg-rose-100 disabled:opacity-50"
                     >
-                      Lisansı Kaldır
+                      {tr(lang, 'Lisansı Kaldır', 'Remove License')}
                     </button>
                   </div>
                 </div>
@@ -2015,17 +2167,25 @@ export function App() {
                     disabled={licenseBusy || !licenseCodeInput.trim()}
                     className="w-full rounded-lg bg-[#0B3B36] py-2 text-xs font-semibold text-white hover:bg-[#082c28] disabled:opacity-50"
                   >
-                    {licenseBusy ? 'Doğrulanıyor...' : 'Lisansı Aktif Et'}
+                    {licenseBusy
+                      ? tr(lang, 'Doğrulanıyor...', 'Verifying...')
+                      : tr(lang, 'Lisansı Aktif Et', 'Activate License')}
                   </button>
                   <div className="flex items-center justify-between text-[10px] text-zinc-500">
-                    <span>Sınırsız denetim, Piyasa, Mağaza, Excel &amp; AI</span>
+                    <span>
+                      {tr(
+                        lang,
+                        'Sınırsız denetim, Piyasa, Mağaza, Excel & AI',
+                        'Unlimited audits, Market, Store, CSV & AI',
+                      )}
+                    </span>
                     <a
                       href={SHOPLENS_PRICING_URL}
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex items-center gap-0.5 font-bold text-[#0B3B36] hover:underline shrink-0"
                     >
-                      Satın Al <ExternalLink className="h-2.5 w-2.5" />
+                      {tr(lang, 'Satın Al', 'Buy')} <ExternalLink className="h-2.5 w-2.5" />
                     </a>
                   </div>
                 </form>
@@ -2047,16 +2207,20 @@ export function App() {
             {/* WHITE-LABEL AGENCY PDF BRANDING */}
             <div className="rounded-xl border border-zinc-200 bg-white p-4 space-y-2">
               <div className="text-xs font-bold text-zinc-900">
-                Ajans / Markalı PDF Rapor Adı (Opsiyonel)
+                {tr(lang, 'Ajans / Markalı PDF Rapor Adı (Opsiyonel)', 'Agency / Branded PDF Name (Optional)')}
               </div>
               <p className="text-[10.5px] text-zinc-500">
-                Rapor → <strong>Markalı PDF Rapor</strong> çıktısında üst başlıkta görünür.
+                {tr(
+                  lang,
+                  'Rapor → Markalı PDF Rapor çıktısında üst başlıkta görünür.',
+                  'Shown in the header of Report → Branded PDF Report exports.',
+                )}
               </p>
               <input
                 type="text"
                 value={agencyName}
                 onChange={(e) => handleSaveAgencyName(e.target.value)}
-                placeholder="Örn: Kuzey E-Ticaret Danışmanlık"
+                placeholder={tr(lang, 'Örn: Kuzey E-Ticaret Danışmanlık', 'e.g., North E-Commerce Agency')}
                 className="w-full rounded-lg border border-zinc-300 px-3 py-1.5 text-xs"
               />
             </div>
@@ -2064,20 +2228,24 @@ export function App() {
             <form onSubmit={saveSettings} className="space-y-3">
             <div className="rounded-xl border border-zinc-200 bg-white p-4 space-y-3">
               <div>
-                <h2 className="text-sm font-bold text-zinc-900">Yapay Zekâ &amp; Çalışma Modu</h2>
+                <h2 className="text-sm font-bold text-zinc-900">
+                  {tr(lang, 'Yapay Zekâ & Çalışma Modu', 'AI & Working Mode')}
+                </h2>
                 <p className="text-[11px] text-zinc-500 mt-0.5">
-                  ShopLens anahtarsız anında çalışır. İsterseniz kendi{' '}
-                  <strong>Google Gemini</strong> veya <strong>OpenAI</strong> API anahtarınızı
-                  girerek AI destekli analiz, SEO ve SSS özetini açabilirsiniz.
+                  {tr(
+                    lang,
+                    'ShopLens anahtarsız anında çalışır. İsterseniz kendi Google Gemini veya OpenAI API anahtarınızı girerek AI destekli analiz, SEO ve SSS özetini açabilirsiniz.',
+                    'ShopLens works instantly without a key. Optionally add your own Google Gemini or OpenAI API key to unlock AI audits, SEO, and FAQ summaries.',
+                  )}
                 </p>
               </div>
 
               <div className="grid grid-cols-3 gap-1 rounded-lg bg-zinc-100 p-1 text-[10px] font-bold">
                 {(
                   [
-                    { id: 'local', label: 'Yerel' },
-                    { id: 'byok', label: 'Kendi AI' },
-                    { id: 'cloud', label: 'Bulut API' },
+                    { id: 'local', label: tr(lang, 'Yerel', 'Local') },
+                    { id: 'byok', label: tr(lang, 'Kendi AI', 'BYOK AI') },
+                    { id: 'cloud', label: tr(lang, 'Bulut API', 'Cloud API') },
                   ] as const
                 ).map((m) => (
                   <button
@@ -2233,7 +2401,7 @@ export function App() {
                     disabled={testingByok || !byokApiKey.trim()}
                     className="w-full rounded-lg border border-[#0B3B36] bg-white py-1.5 text-xs font-semibold text-[#0B3B36] hover:bg-emerald-50 disabled:opacity-50"
                   >
-                    {testingByok ? 'Test Ediliyor...' : 'Bağlantıyı Test Et'}
+                    {testingByok ? tr(lang, 'Test Ediliyor...', 'Testing...') : tr(lang, 'Bağlantıyı Test Et', 'Test Connection')}
                   </button>
 
                   {byokTestResult && (
@@ -2249,10 +2417,12 @@ export function App() {
                   )}
 
                   <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-2.5 text-[10px] text-amber-900 leading-relaxed">
-                    <strong>Güvenlik Notu:</strong> API anahtarınız yalnızca bu tarayıcıda (
-                    <code>chrome.storage.local</code>) saklanır ve doğrudan{' '}
-                    {BYOK_PROVIDER_LABELS[byokProvider]} servisine gönderilir. Paylaşılan veya
-                    güvenmediğiniz bilgisayarlarda anahtarınızı kaydetmeyin.
+                    <strong>{tr(lang, 'Güvenlik Notu:', 'Security Note:')}</strong>{' '}
+                    {tr(
+                      lang,
+                      `API anahtarınız yalnızca bu tarayıcıda (chrome.storage.local) saklanır ve doğrudan ${BYOK_PROVIDER_LABELS[byokProvider]} servisine gönderilir.`,
+                      `Your API key is stored only in this browser (chrome.storage.local) and sent directly to ${BYOK_PROVIDER_LABELS[byokProvider]}.`,
+                    )}
                   </div>
                 </div>
               )}
@@ -2260,12 +2430,15 @@ export function App() {
               {aiMode === 'cloud' && (
                 <div className="space-y-3 pt-1">
                   <p className="text-[11px] text-zinc-500">
-                    ShopLens SaaS panelinden aldığınız bulut anahtarı ile merkezi geçmiş ve iade
-                    öğrenme profilini bağlayın.
+                    {tr(
+                      lang,
+                      'İsteğe bağlı kendi Bulut API adresinizi ve anahtarınızı bağlayın.',
+                      'Connect your optional Cloud API endpoint and key.',
+                    )}
                   </p>
                   <div>
                     <label className="block text-[11px] font-semibold text-zinc-700">
-                      API Adresi
+                      {tr(lang, 'API Adresi', 'API URL')}
                     </label>
                     <input
                       type="url"
@@ -2276,7 +2449,7 @@ export function App() {
                   </div>
                   <div>
                     <label className="block text-[11px] font-semibold text-zinc-700">
-                      ShopLens API Anahtarı (X-API-Key)
+                      {tr(lang, 'ShopLens API Anahtarı (X-API-Key)', 'ShopLens API Key (X-API-Key)')}
                     </label>
                     <input
                       type="password"
@@ -2293,11 +2466,11 @@ export function App() {
                 type="submit"
                 className="w-full rounded-lg bg-[#0B3B36] py-2 text-xs font-semibold text-white hover:bg-[#082c28]"
               >
-                Ayarları Kaydet
+                {tr(lang, 'Ayarları Kaydet', 'Save Settings')}
               </button>
               {savedNotice && (
                 <p className="text-xs text-emerald-700 font-semibold text-center">
-                  ✓ Ayarlar kaydedildi.
+                  {tr(lang, '✓ Ayarlar kaydedildi.', '✓ Settings saved.')}
                 </p>
               )}
             </div>
@@ -2310,7 +2483,7 @@ export function App() {
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="text-xs font-bold text-zinc-700 uppercase tracking-wider">
-                Son Denetimler ({history.length})
+                {tr(lang, `Son Denetimler (${history.length})`, `Recent Audits (${history.length})`)}
               </h2>
               {history.length > 0 && (
                 <button
@@ -2318,13 +2491,13 @@ export function App() {
                   onClick={clearHistory}
                   className="inline-flex items-center gap-1 text-[11px] text-rose-600 hover:underline"
                 >
-                  <Trash2 className="h-3 w-3" /> Temizle
+                  <Trash2 className="h-3 w-3" /> {tr(lang, 'Temizle', 'Clear')}
                 </button>
               )}
             </div>
             {history.length === 0 ? (
               <div className="rounded-xl border border-zinc-200 bg-white p-6 text-center text-xs text-zinc-500">
-                Henüz denetim geçmişi yok.
+                {tr(lang, 'Henüz denetim geçmişi yok.', 'No audit history yet.')}
               </div>
             ) : (
               history.map((h) => (
@@ -2356,11 +2529,14 @@ export function App() {
                 </div>
                 <div className="space-y-1">
                   <h2 className="text-sm font-bold text-zinc-900">
-                    Mağaza Toplu Tarama — Pro Özelliği
+                    {tr(lang, 'Mağaza Toplu Tarama — Pro Özelliği', 'Bulk Store Scan — Pro Feature')}
                   </h2>
                   <p className="text-[11px] text-zinc-500 leading-relaxed">
-                    Tek tıkla 60+ ürün kartının puan, fiyat ve başlık risklerini tarayıp Türkçe
-                    Excel (CSV) olarak indirmek için ShopLens Pro veya Ekip lisansınızı aktif edin.
+                    {tr(
+                      lang,
+                      'Tek tıkla 60+ ürün kartının puan, fiyat ve başlık risklerini tarayıp Excel (CSV) olarak indirmek için ShopLens Pro veya Ekip lisansınızı aktif edin.',
+                      'Activate ShopLens Pro or Team to scan 60+ product cards for score, price, and title risks and export to Excel (CSV).',
+                    )}
                   </p>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -2369,7 +2545,7 @@ export function App() {
                     onClick={() => setTab('settings')}
                     className="rounded-xl bg-[#0B3B36] py-2 text-xs font-semibold text-white hover:bg-[#082c28]"
                   >
-                    Lisans Gir
+                    {tr(lang, 'Lisans Gir', 'Enter License')}
                   </button>
                   <a
                     href={SHOPLENS_PRICING_URL}
@@ -2377,7 +2553,7 @@ export function App() {
                     rel="noreferrer"
                     className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#0B3B36] py-2 text-xs font-semibold text-[#0B3B36] hover:bg-emerald-50"
                   >
-                    <span>Pro Al (499 TL)</span>
+                    <span>{tr(lang, 'Pro Al (499 TL)', 'Get Pro')}</span>
                     <ExternalLink className="h-3 w-3" />
                   </a>
                 </div>
@@ -2392,14 +2568,17 @@ export function App() {
             >
               <Store className="h-4 w-4" />
               <span>
-                {storeScanning ? 'Mağaza Ürünleri Okunuyor...' : 'Sayfadaki Mağaza Ürünlerini Tara'}
+                {storeScanning
+                  ? tr(lang, 'Mağaza Ürünleri Okunuyor...', 'Scanning Store Products...')
+                  : tr(lang, 'Sayfadaki Mağaza Ürünlerini Tara', 'Scan Store Products on Page')}
               </span>
             </button>
 
             {storeUrlInfo && (
               <div className="flex items-center justify-between gap-2 rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-[11px] text-emerald-900">
                 <span className="truncate">
-                  Taranan: <strong>{storeUrlInfo}</strong> ({storeCards.length} ürün)
+                  {tr(lang, 'Taranan:', 'Scanned:')} <strong>{storeUrlInfo}</strong> ({storeCards.length}{' '}
+                  {tr(lang, 'ürün', 'items')})
                 </span>
                 {storeCards.length > 0 && (
                   <button
@@ -2417,19 +2596,25 @@ export function App() {
             {storeMin !== null && storeMax !== null && storeAvg !== null && (
               <div className="grid grid-cols-3 gap-2 text-center">
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50 py-2 px-1">
-                  <div className="text-[9px] font-semibold text-emerald-800 uppercase">En Düşük</div>
+                  <div className="text-[9px] font-semibold text-emerald-800 uppercase">
+                    {tr(lang, 'En Düşük', 'Lowest')}
+                  </div>
                   <div className="font-mono text-xs font-extrabold text-emerald-950 mt-0.5">
                     {storeMin.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
                   </div>
                 </div>
                 <div className="rounded-xl border border-zinc-200 bg-white py-2 px-1">
-                  <div className="text-[9px] font-semibold text-zinc-500 uppercase">Ortalama</div>
+                  <div className="text-[9px] font-semibold text-zinc-500 uppercase">
+                    {tr(lang, 'Ortalama', 'Average')}
+                  </div>
                   <div className="font-mono text-xs font-extrabold text-zinc-900 mt-0.5">
                     {storeAvg.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
                   </div>
                 </div>
                 <div className="rounded-xl border border-amber-200 bg-amber-50 py-2 px-1">
-                  <div className="text-[9px] font-semibold text-amber-800 uppercase">En Yüksek</div>
+                  <div className="text-[9px] font-semibold text-amber-800 uppercase">
+                    {tr(lang, 'En Yüksek', 'Highest')}
+                  </div>
                   <div className="font-mono text-xs font-extrabold text-amber-950 mt-0.5">
                     {storeMax.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
                   </div>
@@ -2470,7 +2655,7 @@ export function App() {
                   </div>
                   <div className="flex items-center justify-between text-[11px]">
                     <span className={card.issue ? 'text-amber-700 font-medium' : 'text-emerald-700'}>
-                      {card.issue ?? 'Ön kontrol temiz — detay için ürünü açın'}
+                      {card.issue ?? tr(lang, 'Ön kontrol temiz — detay için ürünü açın', 'Quick check clean — open product for full audit')}
                     </span>
                     {card.productUrl && (
                       <a
@@ -2479,7 +2664,7 @@ export function App() {
                         rel="noreferrer"
                         className="inline-flex items-center gap-0.5 text-[#0B3B36] font-semibold hover:underline shrink-0"
                       >
-                        Aç <ExternalLink className="h-3 w-3" />
+                        {tr(lang, 'Aç', 'Open')} <ExternalLink className="h-3 w-3" />
                       </a>
                     )}
                   </div>
@@ -2501,15 +2686,19 @@ export function App() {
               className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#0B3B36] py-3 text-sm font-semibold text-white shadow-xs hover:bg-[#082c28] disabled:opacity-60"
             >
               <ScanSearch className="h-4 w-4" />
-              <span>{loading ? 'Sayfa Analiz Ediliyor...' : 'Bu Ürünü Denetle'}</span>
+              <span>
+                {loading
+                  ? tr(lang, 'Sayfa Analiz Ediliyor...', 'Analyzing Page...')
+                  : tr(lang, 'Bu Ürünü Denetle', 'Audit This Product')}
+              </span>
             </button>
 
             {!isPro && (
               <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-[10px] text-zinc-600">
                 <span>
-                  Ücretsiz günlük hak:{' '}
+                  {tr(lang, 'Ücretsiz günlük hak:', 'Free daily quota:')}{' '}
                   <strong className={remainingFreeAudits === 0 ? 'text-rose-700' : 'text-[#0B3B36]'}>
-                    {remainingFreeAudits}/{FREE_DAILY_AUDIT_LIMIT} kaldı
+                    {remainingFreeAudits}/{FREE_DAILY_AUDIT_LIMIT} {tr(lang, 'kaldı', 'left')}
                   </strong>
                 </span>
                 <button
@@ -2517,7 +2706,7 @@ export function App() {
                   onClick={() => setTab('settings')}
                   className="font-bold text-[#0B3B36] hover:underline"
                 >
-                  Sınırsız Pro →
+                  {tr(lang, 'Sınırsız Pro →', 'Unlimited Pro →')}
                 </button>
               </div>
             )}
@@ -2531,8 +2720,12 @@ export function App() {
                   className="rounded-xl border border-zinc-200 bg-white p-3 text-left hover:border-[#0B3B36] transition-colors space-y-1"
                 >
                   <Calculator className="h-4 w-4 text-emerald-700" />
-                  <div className="text-xs font-bold text-zinc-900">Kâr &amp; İade Hesapla</div>
-                  <div className="text-[10px] text-zinc-500">Komisyon, net kâr &amp; başabaş</div>
+                  <div className="text-xs font-bold text-zinc-900">
+                    {tr(lang, 'Kâr & İade Hesapla', 'Profit & Returns')}
+                  </div>
+                  <div className="text-[10px] text-zinc-500">
+                    {tr(lang, 'Komisyon, net kâr & başabaş', 'Fees, net profit & break-even')}
+                  </div>
                 </button>
                 <button
                   type="button"
@@ -2540,8 +2733,12 @@ export function App() {
                   className="rounded-xl border border-zinc-200 bg-white p-3 text-left hover:border-[#0B3B36] transition-colors space-y-1"
                 >
                   <MessageSquareText className="h-4 w-4 text-sky-700" />
-                  <div className="text-xs font-bold text-zinc-900">Yorum Madencisi</div>
-                  <div className="text-[10px] text-zinc-500">Şikâyetlerden hazır SSS üret</div>
+                  <div className="text-xs font-bold text-zinc-900">
+                    {tr(lang, 'Yorum Madencisi', 'Review Miner')}
+                  </div>
+                  <div className="text-[10px] text-zinc-500">
+                    {tr(lang, 'Şikâyetlerden hazır SSS üret', 'Turn reviews into FAQ copy')}
+                  </div>
                 </button>
                 <button
                   type="button"
@@ -2549,8 +2746,12 @@ export function App() {
                   className="rounded-xl border border-zinc-200 bg-white p-3 text-left hover:border-[#0B3B36] transition-colors space-y-1"
                 >
                   <Store className="h-4 w-4 text-amber-700" />
-                  <div className="text-xs font-bold text-zinc-900">Mağaza Tara</div>
-                  <div className="text-[10px] text-zinc-500">60 ürüne kadar hızlı kontrol</div>
+                  <div className="text-xs font-bold text-zinc-900">
+                    {tr(lang, 'Mağaza Tara', 'Store Scan')}
+                  </div>
+                  <div className="text-[10px] text-zinc-500">
+                    {tr(lang, '60 ürüne kadar hızlı kontrol', 'Quick check up to 60 items')}
+                  </div>
                 </button>
                 <button
                   type="button"
@@ -2558,15 +2759,19 @@ export function App() {
                   className="rounded-xl border border-zinc-200 bg-white p-3 text-left hover:border-[#0B3B36] transition-colors space-y-1"
                 >
                   <GitCompare className="h-4 w-4 text-rose-700" />
-                  <div className="text-xs font-bold text-zinc-900">Rakip Kıyasla</div>
-                  <div className="text-[10px] text-zinc-500">2 ilanı yan yana karşılaştır</div>
+                  <div className="text-xs font-bold text-zinc-900">
+                    {tr(lang, 'Rakip Kıyasla', 'Compare Listings')}
+                  </div>
+                  <div className="text-[10px] text-zinc-500">
+                    {tr(lang, '2 ilanı yan yana karşılaştır', 'Compare 2 listings side by side')}
+                  </div>
                 </button>
               </div>
             )}
 
             {modeNote && (
               <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[11px] text-emerald-900">
-                {modeNote}
+                {translateModeNote(lang, modeNote)}
               </div>
             )}
 
@@ -2608,7 +2813,9 @@ export function App() {
 
                   <div className="grid grid-cols-2 gap-2">
                     <div className="rounded-lg border border-zinc-200 bg-[#FAFAF9] p-2">
-                      <div className="text-[10px] font-medium text-zinc-500">İade / Kalite</div>
+                      <div className="text-[10px] font-medium text-zinc-500">
+                        {tr(lang, 'İade / Kalite', 'Return / Quality')}
+                      </div>
                       <div className="mt-1">
                         <QualityScoreBadge score={score} showLabel={false} />
                       </div>
@@ -2616,7 +2823,7 @@ export function App() {
                     {seoPkg && (
                       <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-2">
                         <div className="text-[10px] font-medium text-emerald-800">
-                          SEO &amp; Satış
+                          {tr(lang, 'SEO & Satış', 'SEO & Sales')}
                         </div>
                         <div className="mt-1 font-mono text-sm font-extrabold text-[#0B3B36]">
                           {seoPkg.seoScore}/100
@@ -2631,7 +2838,7 @@ export function App() {
                     </span>
                     {improvedDraft && (
                       <span className="rounded bg-sky-50 border border-sky-200 px-1.5 py-0.5 font-semibold text-sky-900">
-                        {improvedDraft.sectorLabel}
+                        {translateSectorLabel(lang, seoPkg?.sector, improvedDraft.sectorLabel)}
                       </span>
                     )}
                     {pageExtras?.priceTry && (
@@ -2652,7 +2859,7 @@ export function App() {
                         title={`Önceki kayıt: ${priceDelta.previousPrice} (${new Date(priceDelta.previousDate).toLocaleDateString('tr-TR')})`}
                       >
                         {priceDelta.direction === 'SAME'
-                          ? 'Fiyat sabit'
+                          ? tr(lang, 'Fiyat sabit', 'Price unchanged')
                           : `${priceDelta.diffAmount > 0 ? '+' : ''}${priceDelta.diffAmount} ${formatCurrencyLabel(priceDelta.currency)} (${priceDelta.diffPct > 0 ? '+' : ''}%${priceDelta.diffPct})`}
                       </span>
                     )}
@@ -2680,7 +2887,7 @@ export function App() {
                           : 'text-zinc-600'
                       }`}
                     >
-                      Rapor
+                      {tr(lang, 'Rapor', 'Report')}
                     </button>
                     <button
                       type="button"
@@ -2689,7 +2896,7 @@ export function App() {
                         auditSubTab === 'risk' ? 'bg-white text-zinc-900 shadow-2xs' : 'text-zinc-600'
                       }`}
                     >
-                      Hata ({findings.length})
+                      {tr(lang, 'Hata', 'Issues')} ({findings.length})
                     </button>
                     <button
                       type="button"
@@ -2711,7 +2918,7 @@ export function App() {
                           : 'text-zinc-600'
                       }`}
                     >
-                      Görsel ({imageAudits.length})
+                      {tr(lang, 'Görsel', 'Images')} ({imageAudits.length})
                     </button>
                     <button
                       type="button"
@@ -2722,7 +2929,7 @@ export function App() {
                           : 'text-zinc-600'
                       }`}
                     >
-                      Piyasa
+                      {tr(lang, 'Piyasa', 'Market')}
                     </button>
                   </div>
                 </div>
@@ -2786,7 +2993,8 @@ export function App() {
                       <div className="rounded-xl border border-zinc-200 bg-white p-3.5 space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
                           <div className="text-xs font-bold text-zinc-900">
-                            Piyasa Fiyat Aralığı ({marketPrices.length} teklif)
+                            {tr(lang, 'Piyasa Fiyat Aralığı', 'Market Price Range')} ({marketPrices.length}{' '}
+                            {tr(lang, 'teklif', 'offers')})
                           </div>
                           <button
                             type="button"
@@ -2800,7 +3008,7 @@ export function App() {
                         <div className="grid grid-cols-3 gap-2 text-center">
                           <div className="rounded-lg border border-emerald-200 bg-emerald-50 py-2 px-1">
                             <div className="text-[9px] font-semibold text-emerald-800 uppercase">
-                              En Düşük
+                              {tr(lang, 'En Düşük', 'Lowest')}
                             </div>
                             <div className="font-mono text-xs font-extrabold text-emerald-950 mt-0.5">
                               {marketMin.toLocaleString('tr-TR', { maximumFractionDigits: 2 })}{' '}
@@ -2809,7 +3017,7 @@ export function App() {
                           </div>
                           <div className="rounded-lg border border-zinc-200 bg-zinc-50 py-2 px-1">
                             <div className="text-[9px] font-semibold text-zinc-500 uppercase">
-                              Ortalama
+                              {tr(lang, 'Ortalama', 'Average')}
                             </div>
                             <div className="font-mono text-xs font-extrabold text-zinc-900 mt-0.5">
                               {marketAvg.toLocaleString('tr-TR', { maximumFractionDigits: 2 })}{' '}
@@ -2818,7 +3026,7 @@ export function App() {
                           </div>
                           <div className="rounded-lg border border-amber-200 bg-amber-50 py-2 px-1">
                             <div className="text-[9px] font-semibold text-amber-800 uppercase">
-                              En Yüksek
+                              {tr(lang, 'En Yüksek', 'Highest')}
                             </div>
                             <div className="font-mono text-xs font-extrabold text-amber-950 mt-0.5">
                               {marketMax.toLocaleString('tr-TR', { maximumFractionDigits: 2 })}{' '}
@@ -2867,7 +3075,7 @@ export function App() {
                     {otherSellers.length > 0 && (
                       <div className="rounded-xl border border-zinc-200 bg-white p-3 space-y-2">
                         <div className="text-xs font-bold text-[#0B3B36]">
-                          Aynı Ürünü Satan Diğer Mağazalar ({otherSellers.length})
+                          {tr(lang, 'Aynı Ürünü Satan Diğer Mağazalar', 'Other Sellers')} ({otherSellers.length})
                         </div>
                         <div className="space-y-1.5">
                           {otherSellers.map((s, i) => (
@@ -2911,7 +3119,7 @@ export function App() {
                     {similarProducts.length > 0 && (
                       <div className="rounded-xl border border-zinc-200 bg-white p-3 space-y-2">
                         <div className="text-xs font-bold text-zinc-900">
-                          Benzer Ürün Fiyatları ({similarProducts.length})
+                          {tr(lang, 'Benzer Ürün Fiyatları', 'Similar Product Prices')} ({similarProducts.length})
                         </div>
                         <div className="space-y-1.5 max-h-60 overflow-y-auto">
                           {similarProducts.map((p, i) => (
@@ -2955,7 +3163,7 @@ export function App() {
                     {encodedQuery && (
                       <div className="rounded-xl border border-zinc-200 bg-white p-3 space-y-2">
                         <div className="text-[11px] font-bold text-zinc-900">
-                          Diğer Pazaryerlerinde Tek Tıkla Ara
+                          {tr(lang, 'Diğer Pazaryerlerinde Tek Tıkla Ara', 'Search Other Marketplaces')}
                         </div>
                         <div className="grid grid-cols-2 gap-1.5 text-[10px] font-semibold">
                           {[
@@ -3017,10 +3225,10 @@ export function App() {
                       <div className="flex items-center justify-between gap-2">
                         <div>
                           <div className="text-xs font-bold text-zinc-900">
-                            Ürün Sağlık Raporu (Check-Up)
+                            {tr(lang, 'Ürün Sağlık Raporu (Check-Up)', 'Product Health Report (Check-Up)')}
                           </div>
                           <div className="text-[10px] text-zinc-500">
-                            Veri kaynağı:{' '}
+                            {tr(lang, 'Veri kaynağı:', 'Data source:')}{' '}
                             {pageExtras?.dataSources?.length
                               ? pageExtras.dataSources.join(' • ')
                               : 'DOM'}
@@ -3066,11 +3274,7 @@ export function App() {
                                     : 'bg-rose-200/80 text-rose-950'
                               }`}
                             >
-                              {item.status === 'ok'
-                                ? 'TAMAM'
-                                : item.status === 'warn'
-                                  ? 'GELİŞTİR'
-                                  : 'EKSİK'}
+                              {translateCheckupStatus(lang, item.status)}
                             </span>
                           </div>
                         ))}
@@ -3084,7 +3288,7 @@ export function App() {
                         className="flex items-center justify-center gap-1 rounded-xl border border-[#0B3B36] bg-white py-2 text-[10.5px] font-bold text-[#0B3B36] hover:bg-emerald-50"
                       >
                         {isPro ? <Download className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
-                        <span>{isPro ? 'Excel / CSV İndir' : 'Excel (Pro)'}</span>
+                        <span>{isPro ? tr(lang, 'Excel / CSV İndir', 'Export Excel / CSV') : tr(lang, 'Excel (Pro)', 'CSV (Pro)')}</span>
                       </button>
                       <button
                         type="button"
@@ -3092,13 +3296,16 @@ export function App() {
                         className="flex items-center justify-center gap-1 rounded-xl bg-[#0B3B36] py-2 text-[10.5px] font-bold text-white hover:bg-[#082c28]"
                       >
                         {isPro ? <FileText className="h-3.5 w-3.5 text-emerald-300" /> : <Lock className="h-3.5 w-3.5 text-amber-300" />}
-                        <span>{isPro ? 'Markalı PDF Rapor' : 'PDF Rapor (Pro)'}</span>
+                        <span>{isPro ? tr(lang, 'Markalı PDF Rapor', 'Branded PDF Report') : tr(lang, 'PDF Rapor (Pro)', 'PDF Report (Pro)')}</span>
                       </button>
                     </div>
 
                     <details className="rounded-xl border border-zinc-200 bg-white p-3">
                       <summary className="cursor-pointer text-[11px] font-bold text-zinc-700">
-                        Okunan Ham Verileri Doğrula ({Object.keys(extracted.product.attributes).length} özellik • {extracted.product.images.length} görsel)
+                        {tr(lang, 'Okunan Ham Verileri Doğrula', 'Verify Extracted Raw Data')} (
+                        {Object.keys(extracted.product.attributes).length}{' '}
+                        {tr(lang, 'özellik', 'specs')} • {extracted.product.images.length}{' '}
+                        {tr(lang, 'görsel', 'images')})
                       </summary>
                       <div className="mt-2.5 space-y-1.5 text-[10px] text-zinc-600 leading-relaxed">
                         <div>
@@ -3164,8 +3371,12 @@ export function App() {
                           <Sparkles className="h-3.5 w-3.5 text-amber-300" />
                           <span>
                             {visionLoading
-                              ? 'Görseller AI ile İnceleniyor...'
-                              : 'Görselleri AI ile Kontrol Et (Renk & Etiket OCR)'}
+                              ? tr(lang, 'Görseller AI ile İnceleniyor...', 'Inspecting Images with AI...')
+                              : tr(
+                                  lang,
+                                  'Görselleri AI ile Kontrol Et (Renk & Etiket OCR)',
+                                  'Inspect Images with AI (Color & Label OCR)',
+                                )}
                           </span>
                         </button>
 
@@ -3179,7 +3390,8 @@ export function App() {
                           <div className="rounded-xl border border-emerald-200 bg-white p-3 space-y-2">
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-xs font-bold text-[#0B3B36]">
-                                Vision AI İncelemesi ({visionResult.inspectedCount} görsel)
+                                {tr(lang, 'Vision AI İncelemesi', 'Vision AI Inspection')} ({visionResult.inspectedCount}{' '}
+                                {tr(lang, 'görsel', 'images')})
                               </span>
                               <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-900">
                                 {visionResult.usedModel}
@@ -3213,10 +3425,10 @@ export function App() {
                                     }`}
                                   >
                                     {vf.status === 'MISMATCH'
-                                      ? 'ÇELİŞKİ'
+                                      ? tr(lang, 'ÇELİŞKİ', 'MISMATCH')
                                       : vf.status === 'WARNING'
-                                        ? 'DOĞRULA'
-                                        : 'UYGUN'}
+                                        ? tr(lang, 'DOĞRULA', 'VERIFY')
+                                        : tr(lang, 'UYGUN', 'OK')}
                                   </span>
                                 </div>
                                 <div className="text-[10px] text-zinc-700 leading-snug">
@@ -3248,7 +3460,7 @@ export function App() {
                             <div className="flex items-center justify-between gap-1">
                               <span className="text-xs font-bold text-zinc-900 flex items-center gap-1">
                                 <ImageIcon className="h-3 w-3 text-zinc-400" />
-                                Görsel #{i + 1}
+                                {tr(lang, 'Görsel', 'Image')} #{i + 1}
                               </span>
                               <span
                                 className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
@@ -3263,10 +3475,12 @@ export function App() {
                                   ? `${img.width}×${img.height}px`
                                   : img.status === 'HD'
                                     ? 'HD'
-                                    : 'Ölçülmedi'}
+                                    : tr(lang, 'Ölçülmedi', 'Unmeasured')}
                               </span>
                             </div>
-                            <p className="text-[10px] text-zinc-500 mt-0.5">{img.note}</p>
+                            <p className="text-[10px] text-zinc-500 mt-0.5">
+                              {translateImageNote(lang, img.note)}
+                            </p>
                           </div>
                         </div>
                       ))
@@ -3278,7 +3492,7 @@ export function App() {
                   <div className="space-y-3">
                     <div className="rounded-xl border border-zinc-200 bg-white p-3.5 space-y-2.5">
                       <div className="text-xs font-bold text-[#0B3B36]">
-                        3 Yüksek Tıklamalı SEO Başlığı
+                        {tr(lang, '3 Yüksek Tıklamalı SEO Başlığı', '3 High-CTR SEO Titles')}
                       </div>
                       {seoPkg.suggestedTitles.map((t, idx) => (
                         <div
@@ -3299,7 +3513,7 @@ export function App() {
                               ) : (
                                 <Copy className="h-3 w-3" />
                               )}
-                              <span>{copiedKey === `t-${idx}` ? 'Kopyalandı' : 'Kopyala'}</span>
+                              <span>{copiedKey === `t-${idx}` ? tr(lang, 'Kopyalandı', 'Copied') : tr(lang, 'Kopyala', 'Copy')}</span>
                             </button>
                           </div>
                           <div className="text-xs font-semibold text-zinc-900">{t.title}</div>
@@ -3310,7 +3524,7 @@ export function App() {
                     <div className="rounded-xl bg-[#0B3B36] text-white p-3.5 space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-bold text-emerald-300">
-                          Satış Odaklı SEO Açıklaması
+                          {tr(lang, 'Satış Odaklı SEO Açıklaması', 'Conversion-Focused SEO Copy')}
                         </span>
                         <button
                           type="button"
@@ -3322,7 +3536,7 @@ export function App() {
                           ) : (
                             <Copy className="h-3 w-3" />
                           )}
-                          <span>{copiedKey === 'seo-desc' ? 'Kopyalandı' : 'Kopyala'}</span>
+                          <span>{copiedKey === 'seo-desc' ? tr(lang, 'Kopyalandı', 'Copied') : tr(lang, 'Kopyala', 'Copy')}</span>
                         </button>
                       </div>
                       <pre className="whitespace-pre-wrap font-sans text-[11px] text-emerald-50/95 leading-relaxed max-h-56 overflow-y-auto">
@@ -3331,7 +3545,9 @@ export function App() {
                     </div>
 
                     <div className="rounded-xl border border-zinc-200 bg-white p-3.5 space-y-2">
-                      <div className="text-xs font-bold text-zinc-900">Hedef SEO Anahtar Kelimeler</div>
+                      <div className="text-xs font-bold text-zinc-900">
+                        {tr(lang, 'Hedef SEO Anahtar Kelimeler', 'Target SEO Keywords')}
+                      </div>
                       <div className="flex flex-wrap gap-1.5">
                         {seoPkg.keywords.map((kw) => (
                           <span
@@ -3349,7 +3565,8 @@ export function App() {
                       <div className="rounded-xl border border-amber-200 bg-white p-3.5 space-y-2">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-bold text-amber-950">
-                            Etsy 13 Etiket ({etsyTags.length}/13 • ≤20 krk)
+                            {tr(lang, 'Etsy 13 Etiket', 'Etsy 13 Tags')} ({etsyTags.length}/13 • ≤20{' '}
+                            {tr(lang, 'krk', 'chars')})
                           </span>
                           <button
                             type="button"
@@ -3361,7 +3578,11 @@ export function App() {
                             ) : (
                               <Copy className="h-3 w-3" />
                             )}
-                            <span>{copiedKey === 'etsy-tags' ? 'Kopyalandı' : 'Tümünü Kopyala'}</span>
+                            <span>
+                              {copiedKey === 'etsy-tags'
+                                ? tr(lang, 'Kopyalandı', 'Copied')
+                                : tr(lang, 'Tümünü Kopyala', 'Copy All')}
+                            </span>
                           </button>
                         </div>
                         <div className="flex flex-wrap gap-1.5">
@@ -3385,7 +3606,11 @@ export function App() {
                       <div className="rounded-xl border border-sky-200 bg-white p-3.5 space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-bold text-sky-950">
-                            Amazon 5 Bullet Point &amp; Backend Terms
+                            {tr(
+                              lang,
+                              'Amazon 5 Bullet Point & Backend Terms',
+                              'Amazon 5 Bullet Points & Backend Terms',
+                            )}
                           </span>
                           <button
                             type="button"
@@ -3397,7 +3622,11 @@ export function App() {
                             ) : (
                               <Copy className="h-3 w-3" />
                             )}
-                            <span>{copiedKey === 'amz-bullets' ? 'Kopyalandı' : '5 Madde'}</span>
+                            <span>
+                              {copiedKey === 'amz-bullets'
+                                ? tr(lang, 'Kopyalandı', 'Copied')
+                                : tr(lang, '5 Madde', 'Copy 5')}
+                            </span>
                           </button>
                         </div>
                         <ul className="space-y-1.5 text-[10.5px] text-zinc-700 leading-snug">
@@ -3440,7 +3669,7 @@ export function App() {
                       <div className="rounded-xl border border-[#0B3B36]/30 bg-[#0B3B36] text-white p-3.5 space-y-2">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[11px] font-bold text-emerald-300">
-                            Tam İyileştirilmiş İlan Metni
+                            {tr(lang, 'Tam İyileştirilmiş İlan Metni', 'Full Improved Listing Copy')}
                           </span>
                           <button
                             type="button"
@@ -3454,7 +3683,7 @@ export function App() {
                             ) : (
                               <Copy className="h-3 w-3" />
                             )}
-                            <span>{copiedKey === 'draft' ? 'Kopyalandı' : 'Tümünü Kopyala'}</span>
+                            <span>{copiedKey === 'draft' ? tr(lang, 'Kopyalandı', 'Copied') : tr(lang, 'Tümünü Kopyala', 'Copy All')}</span>
                           </button>
                         </div>
                         <pre className="whitespace-pre-wrap font-sans text-[11px] text-emerald-50/90 leading-relaxed max-h-40 overflow-y-auto">
@@ -3465,7 +3694,11 @@ export function App() {
 
                     {findings.length === 0 ? (
                       <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-800 font-medium">
-                        Kritik bir tutarsızlık tespit edilmedi. İlan yayına hazır görünüyor.
+                        {tr(
+                          lang,
+                          'Kritik bir tutarsızlık tespit edilmedi. İlan yayına hazır görünüyor.',
+                          'No critical inconsistencies found. Listing looks ready to publish.',
+                        )}
                       </div>
                     ) : (
                       findings.map((f, idx) => (
@@ -3481,7 +3714,7 @@ export function App() {
                             />
                           </div>
                           <div className="flex items-center gap-1.5 text-[10px] text-emerald-800 font-semibold">
-                            <span>{AUDIT_CATEGORY_LABELS[f.category]}</span>
+                            <span>{translateAuditCategory(lang, f.category, AUDIT_CATEGORY_LABELS)}</span>
                             {f.isAi && (
                               <span className="inline-flex items-center gap-0.5 rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-900">
                                 <Sparkles className="h-2.5 w-2.5" />
@@ -3493,7 +3726,7 @@ export function App() {
                           <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-2.5 space-y-1.5">
                             <div className="flex items-center justify-between">
                               <span className="font-mono text-[9px] font-bold uppercase text-emerald-800">
-                                Hazır Düzeltme Metni
+                                {tr(lang, 'Hazır Düzeltme Metni', 'Ready-to-Copy Fix')}
                               </span>
                               <button
                                 type="button"
@@ -3505,7 +3738,7 @@ export function App() {
                                 ) : (
                                   <Copy className="h-3 w-3" />
                                 )}
-                                <span>{copiedKey === `f-${idx}` ? 'Kopyalandı' : 'Kopyala'}</span>
+                                <span>{copiedKey === `f-${idx}` ? tr(lang, 'Kopyalandı', 'Copied') : tr(lang, 'Kopyala', 'Copy')}</span>
                               </button>
                             </div>
                             <p className="text-[11px] text-zinc-900 leading-relaxed">
