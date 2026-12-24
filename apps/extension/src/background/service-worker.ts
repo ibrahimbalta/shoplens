@@ -72,6 +72,69 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true;
   }
 
+  if (message?.type === 'BATCH_AUDIT_URL') {
+    (async () => {
+      const targetUrl = String(message.url || '').trim();
+      if (!/^https?:\/\//i.test(targetUrl)) {
+        sendResponse({ ok: false, error: 'Geçersiz URL' });
+        return;
+      }
+      let createdTabId: number | undefined;
+      try {
+        const tab = await chrome.tabs.create({ url: targetUrl, active: false });
+        createdTabId = tab.id;
+        if (!createdTabId) {
+          sendResponse({ ok: false, error: 'Sekme açılamadı' });
+          return;
+        }
+        // Wait until tab finishes loading (max 15s)
+        await new Promise<void>((resolve) => {
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            chrome.tabs.onUpdated.removeListener(onUpdated);
+            clearTimeout(timer);
+            resolve();
+          };
+          const onUpdated = (tabId: number, info: chrome.tabs.TabChangeInfo) => {
+            if (tabId === createdTabId && info.status === 'complete') finish();
+          };
+          const timer = setTimeout(finish, 15000);
+          chrome.tabs.onUpdated.addListener(onUpdated);
+        });
+        // Give SPA frameworks a brief settle window
+        await new Promise((r) => setTimeout(r, 900));
+
+        let res: unknown;
+        try {
+          res = await chrome.tabs.sendMessage(createdTabId, { type: 'EXTRACT_PRODUCT_DATA' });
+        } catch {
+          await chrome.scripting.executeScript({
+            target: { tabId: createdTabId },
+            files: ['content.js'],
+          });
+          res = await chrome.tabs.sendMessage(createdTabId, { type: 'EXTRACT_PRODUCT_DATA' });
+        }
+        sendResponse(res ?? { ok: false, error: 'Veri okunamadı' });
+      } catch (err) {
+        sendResponse({
+          ok: false,
+          error: err instanceof Error ? err.message : 'Toplu denetim hatası',
+        });
+      } finally {
+        if (createdTabId !== undefined) {
+          try {
+            await chrome.tabs.remove(createdTabId);
+          } catch {
+            // ignore if user already closed it
+          }
+        }
+      }
+    })();
+    return true;
+  }
+
   if (message?.type === 'SEND_AUDIT_TO_API') {
     (async () => {
       try {

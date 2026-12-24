@@ -21,13 +21,13 @@ import {
 
 const PLATFORMS = [
   { name: 'Trendyol', tag: 'Pazaryeri + Mağaza', tone: 'bg-orange-50 border-orange-200 text-orange-900' },
-  { name: 'Hepsiburada', tag: 'Pazaryeri', tone: 'bg-amber-50 border-amber-200 text-amber-900' },
+  { name: 'Hepsiburada', tag: 'Pazaryeri + Mağaza', tone: 'bg-amber-50 border-amber-200 text-amber-900' },
   { name: 'N11', tag: 'Pazaryeri', tone: 'bg-rose-50 border-rose-200 text-rose-900' },
-  { name: 'Amazon TR', tag: 'Pazaryeri', tone: 'bg-sky-50 border-sky-200 text-sky-900' },
+  { name: 'Amazon', tag: 'TR & Global', tone: 'bg-sky-50 border-sky-200 text-sky-900' },
+  { name: 'Etsy', tag: 'Global / SEO', tone: 'bg-orange-50 border-orange-300 text-orange-950' },
   { name: 'ikas', tag: 'Özel Mağaza', tone: 'bg-emerald-50 border-emerald-200 text-emerald-900' },
   { name: 'Ticimax', tag: 'Özel Mağaza', tone: 'bg-teal-50 border-teal-200 text-teal-900' },
   { name: 'IdeaSoft', tag: 'Özel Mağaza', tone: 'bg-cyan-50 border-cyan-200 text-cyan-900' },
-  { name: 'T-Soft', tag: 'Özel Mağaza', tone: 'bg-slate-100 border-slate-300 text-slate-800' },
   { name: 'Shopify', tag: 'Global', tone: 'bg-lime-50 border-lime-200 text-lime-900' },
   { name: 'WooCommerce', tag: 'WordPress', tone: 'bg-stone-100 border-stone-300 text-stone-800' },
 ];
@@ -107,7 +107,7 @@ export default function HomePage() {
                 ShopLens
               </span>
               <span className="hidden sm:inline-flex rounded bg-emerald-100 px-1.5 py-0.5 font-mono text-[9px] font-bold text-emerald-900">
-                v1.5
+                v1.6
               </span>
             </div>
           </a>
@@ -253,7 +253,7 @@ export default function HomePage() {
             <div className="lg:col-span-7 space-y-3">
               <div className="inline-flex items-center gap-1.5 rounded-md bg-emerald-400/15 border border-emerald-400/30 px-2.5 py-1 font-mono text-[11px] text-emerald-200">
                 <Layers className="h-3.5 w-3.5" />
-                <span>SHOPLENS v1.5 MODÜLLERİ</span>
+                <span>SHOPLENS v1.6 MODÜLLERİ</span>
               </div>
               <h2 className="text-3xl sm:text-4xl font-extrabold tracking-[-0.025em] leading-tight">
                 Beş ayrı araç yerine, tarayıcınızda çalışan tek satıcı kokpiti.
@@ -646,6 +646,41 @@ export default function HomePage() {
               <span>BYOK Detayları</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </a>
+          </div>
+        </div>
+      </section>
+
+      {/* 30-Second Workflow Demo Band */}
+      <section className="py-16 bg-[#F7F7F5] border-t border-zinc-200/80">
+        <div className="max-w-6xl mx-auto px-6 space-y-8">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div>
+              <p className="font-mono text-xs uppercase tracking-widest text-emerald-800 font-semibold">
+                10 Saniyede Sonuç
+              </p>
+              <h2 className="mt-1 text-2xl sm:text-3xl font-extrabold tracking-tight text-[#111318]">
+                Tek tıkla ilanınızı açın, 4 adımda satışa hazırlayın
+              </h2>
+            </div>
+            <span className="text-xs text-zinc-500">
+              v1.6: Desi/Kargo • Watchlist • Skor Simülatörü • Kutu İçi A6 Kart • Toplu URL Denetim
+            </span>
+          </div>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {[
+              { n: '01', t: 'Check-Up & Hata', d: 'Çelişkili ölçü/materyal, eksik tablo ve düşük görsel çözünürlüğünü anında listeler.' },
+              { n: '02', t: 'SEO Skor Simülatörü', d: '3 yeni başlık ve Etsy 13 etiket / Amazon 5 bullet ile puanınızın kaça çıkacağını önceden gösterir.' },
+              { n: '03', t: 'Piyasa & Watchlist', d: 'Aynı/benzer ürünlerin en düşük–en yüksek fiyatını çeker, beğendiklerinizi fiyat takibine alır.' },
+              { n: '04', t: 'Desi, Kâr & A6 Kart', d: 'Desi/kargo, reklam ve iade sonrası net kârı hesaplar; kutu içi iade önleyici bakım kartını PDF basar.' },
+            ].map((s) => (
+              <div key={s.n} className="rounded-2xl border border-zinc-200 bg-white p-5 space-y-2">
+                <span className="inline-flex rounded-md bg-[#0B3B36] px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
+                  {s.n}
+                </span>
+                <h3 className="text-sm font-bold text-[#111318]">{s.t}</h3>
+                <p className="text-xs text-zinc-600 leading-relaxed">{s.d}</p>
+              </div>
+            ))}
           </div>
         </div>
       </section>

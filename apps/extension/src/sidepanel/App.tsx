@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AUDIT_CATEGORY_LABELS,
   calculateQualityScore,
@@ -35,6 +35,11 @@ import {
   Settings,
   Sparkles,
   Store,
+  Bookmark,
+  BookmarkCheck,
+  Package,
+  Play,
+  Square,
   Trash2,
 } from 'lucide-react';
 import type {
@@ -82,10 +87,25 @@ import { openBrandedPdfReport } from './pdf-report';
 import {
   computePriceDelta,
   loadPriceHistory,
+  normalizeProductUrlKey,
   recordPriceSnapshot,
   savePriceHistory,
   type PriceDelta,
 } from './price-tracker';
+import {
+  CARRIER_PRESETS,
+  calculateDesiShipping,
+  generatePackageInsertCard,
+  getWatchlistChangePct,
+  loadWatchlist,
+  openPrintableInsertCard,
+  parseBatchUrls,
+  removeWatchlistItem,
+  saveWatchlist,
+  upsertWatchlistItem,
+  type CarrierPresetId,
+  type WatchlistItem,
+} from './v16-tools';
 import {
   tr,
   translateAuditCategory,
@@ -243,6 +263,25 @@ export function App() {
   // Local history state
   const [history, setHistory] = useState<LocalHistoryItem[]>([]);
 
+  // v1.6 Desi & Shipping estimator
+  const [desiL, setDesiL] = useState(25);
+  const [desiW, setDesiW] = useState(20);
+  const [desiH, setDesiH] = useState(10);
+  const [desiKg, setDesiKg] = useState(0.5);
+  const [desiCarrier, setDesiCarrier] = useState<CarrierPresetId>('trendyol_express');
+
+  // v1.6 Competitor Watchlist
+  const [watchlist, setWatchlist] = useState<WatchlistItem[]>([]);
+
+  // v1.6 Agency / Team Batch URL Audit Queue
+  const [batchInput, setBatchInput] = useState('');
+  const [batchRunning, setBatchRunning] = useState(false);
+  const batchCancelRef = useRef(false);
+  const [batchProgress, setBatchProgress] = useState<{ done: number; total: number; current: string } | null>(null);
+  const [batchResults, setBatchResults] = useState<
+    { url: string; title: string; qualityScore: number | null; seoScore: number | null; findingCount: number; error?: string }[]
+  >([]);
+
   useEffect(() => {
     if (typeof chrome !== 'undefined' && chrome.storage?.local) {
       chrome.storage.local.get(
@@ -289,6 +328,7 @@ export function App() {
           if (Array.isArray(res.auditHistory)) {
             setHistory(res.auditHistory as LocalHistoryItem[]);
           }
+          void loadWatchlist().then((wl) => setWatchlist(wl));
           if (res.compareA) setCompareA(res.compareA as CompareSnapshot);
           if (res.compareB) setCompareB(res.compareB as CompareSnapshot);
           if (res[DAILY_USAGE_STORAGE_KEY]) {
@@ -499,6 +539,21 @@ export function App() {
         extras.currency,
       );
       await savePriceHistory(updatedHist);
+      if (extras.priceTry && extras.priceTry > 0) {
+        const key = normalizeProductUrlKey(payload.pageUrl);
+        setWatchlist((prev) => {
+          if (!prev.some((it) => it.urlKey === key)) return prev;
+          const next = upsertWatchlistItem(prev, {
+            url: payload.pageUrl,
+            title: payload.product.title,
+            marketplace: payload.marketplace,
+            price: extras.priceTry!,
+            currency: extras.currency,
+          });
+          void saveWatchlist(next);
+          return next;
+        });
+      }
     } else {
       setPriceDelta(null);
     }
@@ -1252,6 +1307,150 @@ export function App() {
     );
   }
 
+  const isTeam = license?.plan === 'TEAM';
+  const desiResult = calculateDesiShipping({
+    lengthCm: desiL,
+    widthCm: desiW,
+    heightCm: desiH,
+    actualWeightKg: desiKg,
+    carrierId: desiCarrier,
+  });
+
+  const currentUrlKey = extracted ? normalizeProductUrlKey(extracted.pageUrl) : '';
+  const isCurrentTracked = Boolean(currentUrlKey && watchlist.some((w) => w.urlKey === currentUrlKey));
+
+  function handleToggleWatchlistCurrent() {
+    if (!extracted || !pageExtras?.priceTry) {
+      setError(tr(lang, 'Takibe almak için fiyatı okunmuş bir ürün denetleyin.', 'Audit a product with a readable price first.'));
+      return;
+    }
+    if (isCurrentTracked) {
+      const next = removeWatchlistItem(watchlist, currentUrlKey);
+      setWatchlist(next);
+      void saveWatchlist(next);
+      return;
+    }
+    const next = upsertWatchlistItem(watchlist, {
+      url: extracted.pageUrl,
+      title: extracted.product.title,
+      marketplace: extracted.marketplace,
+      price: pageExtras.priceTry,
+      currency: pageExtras.currency || 'TRY',
+    });
+    setWatchlist(next);
+    void saveWatchlist(next);
+    setModeNote(tr(lang, 'Ürün Rakip Takip Listesine eklendi (Kıyas sekmesinde görebilirsiniz).', 'Added to Watchlist (view in Compare tab).'));
+  }
+
+  function handleRemoveWatchlist(urlKey: string) {
+    const next = removeWatchlistItem(watchlist, urlKey);
+    setWatchlist(next);
+    void saveWatchlist(next);
+  }
+
+  function handleApplyDesiToProfit() {
+    setShippingCost(desiResult.estimatedOutboundTry);
+    setReturnCost(desiResult.estimatedReturnRoundTripTry);
+    setModeNote(
+      tr(
+        lang,
+        `Desi ${desiResult.chargeableDesi} uygulandı: Gidiş ${desiResult.estimatedOutboundTry} TL • İade Gidiş-Dönüş ${desiResult.estimatedReturnRoundTripTry} TL.`,
+        `Applied ${desiResult.chargeableDesi} desi: Outbound ${desiResult.estimatedOutboundTry} TL • Return Round-Trip ${desiResult.estimatedReturnRoundTripTry} TL.`,
+      ),
+    );
+  }
+
+  function handleOpenInsertCard() {
+    if (!extracted || !seoPkg) return;
+    const card = generatePackageInsertCard(extracted.product, seoPkg.sector, agencyName || extracted.product.brand || '', lang);
+    const opened = openPrintableInsertCard(card, agencyName || extracted.product.brand || 'ShopLens', lang);
+    if (!opened) {
+      setError(tr(lang, 'Açılır pencere engellendi. A6 kart için izin verin.', 'Popup blocked. Allow popups to print the A6 insert card.'));
+    }
+  }
+
+  async function handleRunBatchAudit() {
+    if (!isTeam) {
+      setTab('settings');
+      setError(tr(lang, 'URL Listesi Toplu Denetim yalnızca Ajans & Ekip (1.299 TL) paketinde açıktır.', 'Batch URL Audit requires the Agency & Team plan (1,299 TL).'));
+      return;
+    }
+    const urls = parseBatchUrls(batchInput);
+    if (urls.length === 0) {
+      setError(tr(lang, 'Geçerli en az 1 ürün URL’si (http/https) yapıştırın.', 'Paste at least 1 valid product URL (http/https).'));
+      return;
+    }
+    setBatchRunning(true);
+    batchCancelRef.current = false;
+    setBatchResults([]);
+    setError(null);
+
+    await ensureOriginPermissionForUrls(urls);
+
+    const collected: typeof batchResults = [];
+    for (let i = 0; i < urls.length; i++) {
+      if (batchCancelRef.current) break;
+      const targetUrl = urls[i]!;
+      setBatchProgress({ done: i, total: urls.length, current: targetUrl });
+      try {
+        const res = (await chrome.runtime.sendMessage({
+          type: 'BATCH_AUDIT_URL',
+          url: targetUrl,
+        })) as { ok: boolean; data?: ExtensionIngestInput; error?: string };
+
+        if (res?.ok && res.data) {
+          const lf = runDeterministicAuditRules(res.data.product);
+          const ls = calculateQualityScore(lf);
+          const seo = generateSeoSalesPackage(res.data.product);
+          collected.push({
+            url: targetUrl,
+            title: res.data.product.title,
+            qualityScore: ls.score,
+            seoScore: seo.seoScore,
+            findingCount: lf.length,
+          });
+        } else {
+          collected.push({
+            url: targetUrl,
+            title: targetUrl,
+            qualityScore: null,
+            seoScore: null,
+            findingCount: 0,
+            error: res?.error ?? tr(lang, 'Okunamadı', 'Failed'),
+          });
+        }
+      } catch {
+        collected.push({
+          url: targetUrl,
+          title: targetUrl,
+          qualityScore: null,
+          seoScore: null,
+          findingCount: 0,
+          error: tr(lang, 'Bağlantı hatası', 'Error'),
+        });
+      }
+      setBatchResults([...collected]);
+    }
+    setBatchProgress({ done: collected.length, total: urls.length, current: '' });
+    setBatchRunning(false);
+  }
+
+  function handleExportBatchCsv() {
+    if (batchResults.length === 0) return;
+    downloadCsvFile(
+      `shoplens-toplu-denetim-${new Date().toISOString().slice(0, 10)}.csv`,
+      ['Ürün Başlığı', 'Kalite Puanı', 'SEO Puanı', 'Bulgu Sayısı', 'Durum / Hata', 'URL'],
+      batchResults.map((r) => [
+        r.title,
+        r.qualityScore ?? '',
+        r.seoScore ?? '',
+        r.findingCount,
+        r.error ?? 'Tamam',
+        r.url,
+      ]),
+    );
+  }
+
   const imageAudits: ImageResolutionAudit[] = pageExtras?.imageAudits ?? [];
   const otherSellers = pageExtras?.otherSellers ?? [];
   const similarProducts = pageExtras?.similarProducts ?? [];
@@ -1496,7 +1695,7 @@ export function App() {
             <ScanSearch className="h-4 w-4 text-emerald-300 shrink-0" />
             <span className="font-bold text-sm tracking-tight">ShopLens</span>
             <span className="rounded bg-emerald-400/20 px-1.5 py-0.5 font-mono text-[9px] text-emerald-200">
-              v1.5
+              v1.6
             </span>
             <button
               type="button"
@@ -1798,6 +1997,72 @@ export function App() {
                 )}
               </div>
             )}
+
+            {/* v1.6 Desi & Estimated Shipping Cost Calculator */}
+            <details className="rounded-xl border border-zinc-200 bg-white p-3.5 text-xs">
+              <summary className="cursor-pointer font-bold text-[#0B3B36] flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5">
+                  <Package className="h-3.5 w-3.5 text-emerald-700" />
+                  {tr(lang, 'Desi & Kargo Maliyeti Hesabı', 'Desi & Shipping Estimator')}
+                </span>
+                <span className="font-mono text-[10px] rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-emerald-900">
+                  {desiResult.chargeableDesi} desi ≈ {desiResult.estimatedOutboundTry} TL
+                </span>
+              </summary>
+              <div className="mt-3 space-y-2.5">
+                <div className="grid grid-cols-4 gap-1.5">
+                  <label className="space-y-0.5">
+                    <span className="text-[9px] font-semibold text-zinc-500">{tr(lang, 'En (cm)', 'L (cm)')}</span>
+                    <input type="number" value={desiL} onChange={(e) => setDesiL(Number(e.target.value))} className="w-full rounded border border-zinc-300 px-1.5 py-1 font-mono text-[11px]" />
+                  </label>
+                  <label className="space-y-0.5">
+                    <span className="text-[9px] font-semibold text-zinc-500">{tr(lang, 'Boy (cm)', 'W (cm)')}</span>
+                    <input type="number" value={desiW} onChange={(e) => setDesiW(Number(e.target.value))} className="w-full rounded border border-zinc-300 px-1.5 py-1 font-mono text-[11px]" />
+                  </label>
+                  <label className="space-y-0.5">
+                    <span className="text-[9px] font-semibold text-zinc-500">{tr(lang, 'Yük. (cm)', 'H (cm)')}</span>
+                    <input type="number" value={desiH} onChange={(e) => setDesiH(Number(e.target.value))} className="w-full rounded border border-zinc-300 px-1.5 py-1 font-mono text-[11px]" />
+                  </label>
+                  <label className="space-y-0.5">
+                    <span className="text-[9px] font-semibold text-zinc-500">kg</span>
+                    <input type="number" step="0.1" value={desiKg} onChange={(e) => setDesiKg(Number(e.target.value))} className="w-full rounded border border-zinc-300 px-1.5 py-1 font-mono text-[11px]" />
+                  </label>
+                </div>
+                <select
+                  value={desiCarrier}
+                  onChange={(e) => setDesiCarrier(e.target.value as CarrierPresetId)}
+                  className="w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-[11px]"
+                >
+                  {CARRIER_PRESETS.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {lang === 'en' ? c.labelEn : c.labelTr}
+                    </option>
+                  ))}
+                </select>
+                <div className="rounded-lg bg-zinc-50 border border-zinc-200 px-2.5 py-2 flex items-center justify-between gap-2 text-[10.5px]">
+                  <div>
+                    <div>
+                      <strong>{desiResult.chargeableDesi} desi</strong>{' '}
+                      <span className="text-zinc-500">({tr(lang, 'hacim', 'vol')}: {desiResult.volumetricDesi})</span>
+                    </div>
+                    <div className="text-zinc-600">
+                      {tr(lang, 'Gidiş:', 'Out:')} <strong>{desiResult.estimatedOutboundTry} TL</strong> •{' '}
+                      {tr(lang, 'İade (gidiş-dönüş+paket):', 'Return:')} <strong>{desiResult.estimatedReturnRoundTripTry} TL</strong>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleApplyDesiToProfit}
+                    className="shrink-0 rounded-lg bg-[#0B3B36] px-2.5 py-1.5 text-[10px] font-bold text-white hover:bg-[#082c28]"
+                  >
+                    {tr(lang, 'Kargoya Uygula', 'Apply')}
+                  </button>
+                </div>
+                <p className="text-[9.5px] text-zinc-400">
+                  {tr(lang, 'Tahmini anlaşmalı tarifelerdir; kendi bareminizi yukarıdaki kargo kutularından güncelleyebilirsiniz.', 'Estimated contracted tiers; adjust exact rates above if needed.')}
+                </p>
+              </div>
+            </details>
 
             {/* Reverse Profit Calculator: Target Margin -> Recommended Sale Price + FX */}
             <div className="rounded-xl border border-emerald-200 bg-white p-3.5 space-y-2.5 text-xs">
@@ -2147,6 +2412,74 @@ export function App() {
                 ))}
               </div>
             )}
+
+            {/* v1.6 Competitor Watchlist */}
+            <div className="rounded-xl border border-zinc-200 bg-white p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-zinc-900 inline-flex items-center gap-1.5">
+                  <BookmarkCheck className="h-3.5 w-3.5 text-[#0B3B36]" />
+                  {tr(lang, 'Rakip Fiyat Takip Listesi', 'Price Watchlist')} ({watchlist.length})
+                </span>
+                <span className="text-[9.5px] text-zinc-400">
+                  {tr(lang, 'Cihazda saklanır', 'Stored locally')}
+                </span>
+              </div>
+              {watchlist.length === 0 ? (
+                <p className="text-[11px] text-zinc-500 leading-relaxed">
+                  {tr(
+                    lang,
+                    'Ürün sekmesinde fiyatı okunan herhangi bir üründe “Takibe Al” butonuna basın; tekrar ziyaret ettiğinizde fiyat değişimi burada otomatik güncellenir.',
+                    'Click “Watch” on any audited product to track its price changes automatically here when revisited.',
+                  )}
+                </p>
+              ) : (
+                <div className="space-y-1.5 max-h-60 overflow-y-auto">
+                  {watchlist.map((item) => {
+                    const pct = getWatchlistChangePct(item);
+                    const currLbl = formatCurrencyLabel(item.currency);
+                    return (
+                      <div
+                        key={item.urlKey}
+                        className="rounded-lg border border-zinc-100 bg-[#FAFAF9] px-2.5 py-2 flex items-center justify-between gap-2 text-[11px]"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-zinc-900 truncate">{item.title}</div>
+                          <div className="flex items-center gap-1.5 text-[10px] font-mono text-zinc-500 mt-0.5">
+                            <span>{item.lastPrice.toLocaleString('tr-TR')} {currLbl}</span>
+                            {pct !== 0 ? (
+                              <span className={`rounded px-1 font-bold ${pct > 0 ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'}`}>
+                                {pct > 0 ? '+' : ''}%{pct}
+                              </span>
+                            ) : (
+                              <span className="text-zinc-400">{tr(lang, 'sabit', 'flat')}</span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <a
+                            href={item.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[#0B3B36] hover:underline font-bold text-[10px]"
+                            title={tr(lang, 'Ürünü aç', 'Open product')}
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveWatchlist(item.urlKey)}
+                            className="text-zinc-400 hover:text-rose-600"
+                            title={tr(lang, 'Takipten çıkar', 'Remove')}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
 
             {compareA && compareB && (
               <div className="space-y-2.5">
@@ -2643,13 +2976,13 @@ export function App() {
                   <h2 className="text-sm font-bold text-zinc-900">
                     {tr(lang, 'Mağaza Toplu Tarama — Pro Özelliği', 'Bulk Store Scan — Pro Feature')}
                   </h2>
-                  <p className="text-[11px] text-zinc-500 leading-relaxed">
-                    {tr(
-                      lang,
-                      'Tek tıkla 60+ ürün kartının puan, fiyat ve başlık risklerini tarayıp Excel (CSV) olarak indirmek için ShopLens Pro veya Ekip lisansınızı aktif edin.',
-                      'Activate ShopLens Pro or Team to scan 60+ product cards for score, price, and title risks and export to Excel (CSV).',
-                    )}
-                  </p>
+                      <p className="text-[11px] text-zinc-500 leading-relaxed">
+                        {tr(
+                          lang,
+                          'Tek tıkla 60+ ürün kartının puan, fiyat ve başlık risklerini tarayıp Excel (CSV) olarak indirmek için ShopLens Pro veya Ekip lisansınızı aktif edin. 499 TL tek seferlik — sadece 2–3 iadeyi önleseniz kendini amorti eder.',
+                          'Activate ShopLens Pro or Team to scan 60+ product cards for score, price, and title risks and export to Excel (CSV). One-time license — pays for itself in 2–3 prevented returns.',
+                        )}
+                      </p>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -2782,6 +3115,109 @@ export function App() {
                   </div>
                 </div>
               ))}
+            </div>
+
+            {/* v1.6 Agency & Team: Sequential Batch URL Audit (up to 20 URLs) */}
+            <div className="rounded-xl border border-emerald-200 bg-white p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[#0B3B36]">
+                  {tr(lang, 'URL Listesi Toplu Denetim (Ajans & Ekip)', 'Batch URL Audit (Agency & Team)')}
+                </span>
+                <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-900">
+                  TEAM
+                </span>
+              </div>
+              {!isTeam ? (
+                <div className="rounded-lg bg-zinc-50 border border-zinc-200 p-3 space-y-2 text-[11px] text-zinc-600">
+                  <p>
+                    {tr(
+                      lang,
+                      '20 adede kadar ürün linkini alt alta yapıştırın; ShopLens arka planda sırayla açıp Kalite, SEO ve bulgu sayısını tek Excel tablosunda toplasın.',
+                      'Paste up to 20 product URLs to audit sequentially in background tabs and export one CSV summary.',
+                    )}
+                  </p>
+                  <a
+                    href={SHOPLENS_PRICING_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#0B3B36] px-3 py-1.5 text-[10.5px] font-bold text-white hover:bg-[#082c28]"
+                  >
+                    <span>{tr(lang, 'Ekip Paketine Geç (1.299 TL)', 'Upgrade to Team (1,299 TL)')}</span>
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <textarea
+                    rows={3}
+                    value={batchInput}
+                    onChange={(e) => setBatchInput(e.target.value)}
+                    placeholder={tr(lang, 'Her satıra 1 ürün URL’si (maks. 20)...', 'One product URL per line (max 20)...')}
+                    className="w-full rounded-lg border border-zinc-300 p-2 font-mono text-[10px]"
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleRunBatchAudit()}
+                      disabled={batchRunning}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#0B3B36] py-2 text-[11px] font-bold text-white hover:bg-[#082c28] disabled:opacity-60"
+                    >
+                      <Play className="h-3.5 w-3.5" />
+                      <span>{batchRunning ? tr(lang, 'Taranıyor...', 'Auditing...') : tr(lang, 'Sıralı Denetle', 'Run Batch Audit')}</span>
+                    </button>
+                    {batchRunning ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          batchCancelRef.current = true;
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-3 py-2 text-[11px] font-bold text-white hover:bg-rose-700"
+                      >
+                        <Square className="h-3 w-3" />
+                        {tr(lang, 'Durdur', 'Stop')}
+                      </button>
+                    ) : batchResults.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleExportBatchCsv}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#0B3B36] px-3 py-2 text-[11px] font-bold text-[#0B3B36] hover:bg-emerald-50"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        CSV
+                      </button>
+                    )}
+                  </div>
+                  {batchProgress && (
+                    <div className="space-y-1">
+                      <div className="h-1.5 w-full rounded-full bg-zinc-200 overflow-hidden">
+                        <div
+                          className="h-full bg-[#0B3B36] transition-all"
+                          style={{ width: `${batchProgress.total > 0 ? Math.round((batchProgress.done / batchProgress.total) * 100) : 0}%` }}
+                        />
+                      </div>
+                      <div className="text-[10px] text-zinc-500 truncate">
+                        {batchProgress.done}/{batchProgress.total} {batchProgress.current ? `• ${batchProgress.current}` : tr(lang, 'Tamamlandı', 'Completed')}
+                      </div>
+                    </div>
+                  )}
+                  {batchResults.length > 0 && (
+                    <div className="space-y-1 max-h-48 overflow-y-auto">
+                      {batchResults.map((r, idx) => (
+                        <div key={`${r.url}-${idx}`} className="rounded border border-zinc-100 bg-[#FAFAF9] px-2 py-1.5 flex items-center justify-between gap-2 text-[10px]">
+                          <span className="truncate font-medium text-zinc-800">{r.title}</span>
+                          {r.error ? (
+                            <span className="shrink-0 text-rose-700 font-semibold">{r.error}</span>
+                          ) : (
+                            <span className="shrink-0 font-mono font-bold text-[#0B3B36]">
+                              K:{r.qualityScore} · SEO:{r.seoScore} · {r.findingCount} {tr(lang, 'hata', 'err')}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
             </>
             )}
@@ -2986,6 +3422,20 @@ export function App() {
                         {tr(lang, 'Tükendi', 'Out of Stock')}
                       </span>
                     )}
+                    {pageExtras?.priceTry && (
+                      <button
+                        type="button"
+                        onClick={handleToggleWatchlistCurrent}
+                        className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-semibold transition-colors ${
+                          isCurrentTracked
+                            ? 'bg-[#0B3B36] border-[#0B3B36] text-white'
+                            : 'bg-white border-zinc-300 text-zinc-700 hover:border-[#0B3B36] hover:text-[#0B3B36]'
+                        }`}
+                      >
+                        {isCurrentTracked ? <BookmarkCheck className="h-3 w-3" /> : <Bookmark className="h-3 w-3" />}
+                        <span>{isCurrentTracked ? tr(lang, 'Takipte', 'Watching') : tr(lang, 'Takibe Al', 'Watch')}</span>
+                      </button>
+                    )}
                   </div>
 
                   {/* 5 Sub-tabs: Check-Up | Hata | SEO | Görsel | Piyasa */}
@@ -3067,7 +3517,11 @@ export function App() {
                           </p>
                         ) : (
                           <p className="text-[11px] text-zinc-500 leading-relaxed">
-                            {tr(lang, 'En düşük / ortalama / en yüksek fiyat aralığı, diğer mağaza teklifleri ve tek tıkla pazaryeri fiyat karşılaştırması için ShopLens Pro lisansınızı aktif edin.', 'Activate ShopLens Pro for min / avg / max price ranges, competing store offers, and one-click marketplace price lookups.')}
+                            {tr(
+                              lang,
+                              'En düşük / ortalama / en yüksek fiyat aralığı, diğer mağaza teklifleri ve tek tıkla pazaryeri fiyat karşılaştırması için ShopLens Pro lisansınızı aktif edin. 499 TL tek seferlik — sadece 2–3 iadeyi önleseniz kendini çıkarır.',
+                              'Activate ShopLens Pro for min / avg / max price ranges, competing store offers, and one-click marketplace price lookups. One-time license — pays for itself in 2–3 prevented returns.',
+                            )}
                           </p>
                         )}
                       </div>
@@ -3415,6 +3869,50 @@ export function App() {
                       </button>
                     </div>
 
+                    {/* v1.6 Anti-Return Package Insert / Care Card Generator */}
+                    {seoPkg && (() => {
+                      const insertCard = generatePackageInsertCard(
+                        extracted.product,
+                        seoPkg.sector,
+                        agencyName || extracted.product.brand || '',
+                        lang,
+                      );
+                      return (
+                        <div className="rounded-xl border border-amber-200 bg-[#FFFDF7] p-3 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-amber-950">
+                              {tr(lang, 'Kutu İçi İade Önleyici Kart (A6)', 'Package Insert Care Card (A6)')}
+                            </span>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => copyWithFeedback(insertCard.plainText, 'insert-card')}
+                                className="inline-flex items-center gap-1 rounded bg-white border border-amber-200 px-2 py-0.5 text-[10px] font-semibold text-amber-950 hover:bg-amber-50"
+                              >
+                                {copiedKey === 'insert-card' ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                                <span>{copiedKey === 'insert-card' ? tr(lang, 'Kopyalandı', 'Copied') : tr(lang, 'Metin', 'Copy')}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handleOpenInsertCard}
+                                className="inline-flex items-center gap-1 rounded bg-[#0B3B36] px-2 py-0.5 text-[10px] font-bold text-white hover:bg-[#082c28]"
+                              >
+                                <FileText className="h-3 w-3 text-emerald-300" />
+                                <span>{tr(lang, 'Yazdır / PDF', 'Print A6')}</span>
+                              </button>
+                            </div>
+                          </div>
+                          <p className="text-[10px] text-zinc-600 leading-relaxed">
+                            {tr(
+                              lang,
+                              'Ürünün kategorisine özel bakım ve "iade açmadan önce yazın" notunu tek tıkla A6 kart olarak yazdırıp kargo kutusuna ekleyin.',
+                              'Category-tailored care tips and "message us before returning" card ready to print (A6) for your shipping box.',
+                            )}
+                          </p>
+                        </div>
+                      );
+                    })()}
+
                     <details className="rounded-xl border border-zinc-200 bg-white p-3">
                       <summary className="cursor-pointer text-[11px] font-bold text-zinc-700">
                         {tr(lang, 'Okunan Ham Verileri Doğrula', 'Verify Extracted Raw Data')} (
@@ -3609,14 +4107,24 @@ export function App() {
                       <div className="text-xs font-bold text-[#0B3B36]">
                         {tr(lang, '3 Yüksek Tıklamalı SEO Başlığı', '3 High-CTR SEO Titles')}
                       </div>
-                      {seoPkg.suggestedTitles.map((t, idx) => (
+                      {seoPkg.suggestedTitles.map((t, idx) => {
+                        const simScore = generateSeoSalesPackage({
+                          ...extracted.product,
+                          title: t.title,
+                          description: seoPkg.salesDescription,
+                        }).seoScore;
+                        const jumped = simScore > seoPkg.seoScore;
+                        return (
                         <div
                           key={t.angle}
                           className="rounded-lg border border-zinc-200 bg-[#FAFAF9] p-2.5 space-y-1"
                         >
-                          <div className="flex items-center justify-between">
-                            <span className="text-[10px] font-semibold text-zinc-500">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[10px] font-semibold text-zinc-500 truncate">
                               {t.angle} ({t.charCount} {tr(lang, 'krk', 'chars')})
+                            </span>
+                            <span className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-bold ${jumped ? 'bg-emerald-100 text-emerald-900' : 'bg-zinc-100 text-zinc-600'}`}>
+                              {seoPkg.seoScore} → {simScore}
                             </span>
                             <button
                               type="button"
@@ -3633,7 +4141,8 @@ export function App() {
                           </div>
                           <div className="text-xs font-semibold text-zinc-900">{t.title}</div>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
 
                     <div className="rounded-xl bg-[#0B3B36] text-white p-3.5 space-y-2">

@@ -86,7 +86,7 @@ export function ShopLensSidePanelPreview() {
             </div>
             <span className="text-sm font-bold tracking-tight">ShopLens</span>
             <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9px] text-emerald-200">
-              v1.4
+              v1.6
             </span>
           </div>
           <div className="flex items-center gap-1 text-emerald-100/80">
@@ -621,17 +621,17 @@ const PRICING_PLANS = [
     subtitle: 'Tek satıcı ve mağaza sahipleri için tüm 5 modül + BYOK AI desteği.',
     limits: '1 bilgisayar · Ömür boyu v1.x güncellemeleri',
     features: [
-      'Ürün Check-Up (%) + Hata, SEO, Görsel & Piyasa sekmeleri',
+      'Ürün Check-Up (%), Hata, SEO Skor Simülatörü & Piyasa sekmeleri',
+      'Kutu içi A6 iade önleyici bakım kartı üretici (Yazdır / PDF)',
+      'Desi & Kargo maliyeti hesabı + ters kâr (USD/EUR kur)',
+      'Rakip Fiyat Takip Listesi (Watchlist) & fiyat değişim uyarısı',
       'Gemini / OpenAI Vision AI (renk & kutu/etiket OCR kontrolü)',
-      'Kâr: Reklam (%), hizmet bedeli, stopaj (%) & iade zararı',
-      'Piyasa: Diğer satıcılar, benzer fiyatlar & tek tıkla arama',
-      'Mağaza, Piyasa & Check-Up raporlarını Türkçe Excel (CSV) indir',
-      'Yorum & soru-cevap Olumlu / Şikâyet / Soru özeti',
+      'Mağaza, Piyasa & Check-Up raporlarını Excel (CSV) & PDF indir',
     ],
     cta: 'Shopier ile Satın Al — 499 TL',
     href: getShopierCheckoutUrl('pro').href,
     external: true,
-    shopierNote: 'Shopier 3D Secure ile güvenli ödeme · Anında teslimat',
+    shopierNote: 'Shopier 3D Secure ile güvenli ödeme · Tek seferlik lisans',
   },
   {
     code: 'TEAM' as const,
@@ -642,11 +642,12 @@ const PRICING_PLANS = [
     subtitle: 'Birden fazla mağaza yöneten ekipler, danışmanlar ve e-ticaret ajansları için.',
     limits: '5 bilgisayar · Öncelikli kurulum desteği',
     features: [
-      'ShopLens Pro’daki tüm 5 modül ve BYOK AI özellikleri',
-      '5 ayrı bilgisayarda kullanım hakkı',
+      'ShopLens Pro’daki tüm v1.6 modülleri ve BYOK AI özellikleri',
+      'URL Listesi Toplu Denetim (20 linke kadar sıralı tarama + CSV)',
+      '5 ayrı bilgisayarda bağımsız lisans kullanımı',
+      'Markalı (White-Label) PDF müşteri raporu çıktısı',
       'AI "Rakibi Nasıl Geçerim?" strateji önerileri',
-      'Özel kategori / kontrol şablonu desteği',
-      'Güncelleme ve kurulumda öncelikli WhatsApp/e-posta desteği',
+      'Güncelleme ve kurulumda öncelikli destek',
     ],
     cta: 'Shopier ile Satın Al — 1.299 TL',
     href: getShopierCheckoutUrl('team').href,
@@ -656,6 +657,10 @@ const PRICING_PLANS = [
 ];
 
 export function PricingSection() {
+  const [avgReturnCost, setAvgReturnCost] = useState(180);
+  const returnsForPro = Math.max(1, Math.ceil(499 / avgReturnCost));
+  const returnsForTeam = Math.max(1, Math.ceil(1299 / avgReturnCost));
+
   return (
     <section id="fiyatlandirma" className="py-24 border-t border-zinc-200/80 bg-white">
       <div className="max-w-6xl mx-auto px-6">
@@ -683,6 +688,58 @@ export function PricingSection() {
               <CreditCard className="h-4 w-4 text-zinc-600" />
               Tüm Kartlara Taksit
             </span>
+          </div>
+        </div>
+
+        {/* Interactive ROI / Payback Calculator */}
+        <div className="mt-10 rounded-2xl border border-emerald-200 bg-gradient-to-r from-[#F2FAF7] via-white to-[#FFF9F0] p-5 sm:p-6 grid md:grid-cols-12 gap-6 items-center">
+          <div className="md:col-span-7 space-y-2">
+            <div className="inline-flex items-center gap-1.5 rounded-md bg-emerald-100 px-2.5 py-0.5 font-mono text-[10px] font-bold text-emerald-900">
+              <TrendingUp className="h-3.5 w-3.5" />
+              <span>KENDİNİ AMORTİ HESABI</span>
+            </div>
+            <h3 className="text-lg sm:text-xl font-extrabold text-[#111318]">
+              499 TL tek seferlik — sadece{' '}
+              <span className="text-[#0B6E5B] underline decoration-emerald-400 underline-offset-4">
+                {returnsForPro} gereksiz iadeyi
+              </span>{' '}
+              önleseniz kendini çıkarır.
+            </h3>
+            <p className="text-xs text-zinc-600 leading-relaxed">
+              Gidiş-dönüş kargo, paketleme ve operasyon zamanı dahil ortalama 1 iade maliyetinizi
+              kaydırarak ShopLens&apos;in kaç siparişte amorti ettiğini görün (örnek hesaplama).
+            </p>
+          </div>
+          <div className="md:col-span-5 space-y-2.5">
+            <div className="flex items-center justify-between text-xs font-bold text-zinc-800">
+              <span>Ortalama 1 iade maliyeti:</span>
+              <span className="font-mono text-[#0B3B36] bg-emerald-100 px-2 py-0.5 rounded">
+                {avgReturnCost} TL
+              </span>
+            </div>
+            <input
+              type="range"
+              min={100}
+              max={350}
+              step={10}
+              value={avgReturnCost}
+              onChange={(e) => setAvgReturnCost(Number(e.target.value))}
+              className="w-full accent-[#0B3B36]"
+            />
+            <div className="grid grid-cols-2 gap-2 text-center text-[11px]">
+              <div className="rounded-xl border border-emerald-200 bg-white py-2 px-2">
+                <div className="text-zinc-500 font-medium">Pro (499 TL)</div>
+                <div className="font-mono text-sm font-extrabold text-[#0B3B36]">
+                  {returnsForPro} iadede amorti
+                </div>
+              </div>
+              <div className="rounded-xl border border-amber-200 bg-white py-2 px-2">
+                <div className="text-zinc-500 font-medium">Ekip (1.299 TL)</div>
+                <div className="font-mono text-sm font-extrabold text-amber-900">
+                  {returnsForTeam} iadede amorti
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
