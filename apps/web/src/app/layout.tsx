@@ -17,9 +17,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'ShopLens — E-Ticaret Kalite, SEO & Kâr Chrome Eklentisi',
+  title: 'ShopLens v1.6 — E-Commerce Quality, SEO & Profit Chrome Extension',
   description:
-    'Trendyol, Hepsiburada, N11, Amazon TR ve ikas/Shopify/Ticimax gibi tüm e-ticaret sitelerinde tek tıkla ilan hatası yakalayın, SEO açıklaması üretin ve net kârınızı hesaplayın.',
+    'Trendyol, Hepsiburada, N11, Amazon (TR & Global), Etsy, Shopify, WooCommerce ve özel e-ticaret sitelerinde tek tıkla Check-Up, SEO skor simülatörü, desi & net kâr, rakip fiyat takibi ve A6 bakım kartı.',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
