@@ -42,6 +42,19 @@ describe('Seller Power Tools', () => {
     expect(faq.insights.questionCount).toBe(3);
   });
 
+  it('classifies English Etsy/Amazon reviews into positive, complaints, and questions with topic detection', () => {
+    const en = generateFaqParagraphFromQuestions([
+      'Arrived broken and leaked inside the shipping box, very disappointed.',
+      'Does it come with a lid and gift box?',
+      'Amazing quality and fast shipping, love it so much!',
+    ]);
+    expect(en.insights.complaintCount).toBeGreaterThanOrEqual(1);
+    expect(en.insights.questionCount).toBeGreaterThanOrEqual(1);
+    expect(en.insights.positiveCount).toBeGreaterThanOrEqual(1);
+    expect(en.detectedTopics).toContain('Paket İçeriği');
+    expect(en.detectedTopics).toContain('Materyal & Kalite');
+  });
+
   it('does not trigger clothing Beden & Kalıp for magnetic toy reviews mentioning boyutu/hemen/renkleri', () => {
     const toy = generateFaqParagraphFromQuestions([
       'Düşünenler hiç düşünmesin hemen alsın.',

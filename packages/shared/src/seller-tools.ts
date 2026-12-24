@@ -130,50 +130,50 @@ const FAQ_TOPIC_TEMPLATES: {
   qa: string;
 }[] = [
   {
-    pattern: /(^|[^a-zçğıöşü])(yıkanır|makine|bulaşık|derece|çeker\s+mi|solar\s+mı)($|[^a-zçğıöşü])/i,
+    pattern: /(^|[^a-zçğıöşü])(yıkanır|makine|bulaşık|derece|çeker\s+mi|solar\s+mı|wash(?:able)?|dishwasher|microwave|shrink|fade|care)($|[^a-zçğıöşü])/i,
     topic: 'Yıkama & Bakım',
     qa: '• Yıkama / Bakım: Ürün etiketindeki bakım talimatına uygun şekilde (ör. 30°C hassas yıkama veya nemli bezle silme) uzun ömürlü kullanılabilir.',
   },
   {
     pattern:
-      /(^|[^a-zçğıöşü])(kalıp|kalıbı|beden|bedeni|bedeninizi|dar\s+mı|bol\s+mu|kaç\s+beden|numara|numarası)($|[^a-zçğıöşü])/i,
+      /(^|[^a-zçğıöşü])(kalıp|kalıbı|beden|bedeni|bedeninizi|dar\s+mı|bol\s+mu|kaç\s+beden|numara|numarası|runs?\s+small|runs?\s+large|true\s+to\s+size|tight|loose|sizing)($|[^a-zçğıöşü])/i,
     topic: 'Beden & Kalıp',
     qa: '• Kalıp & Beden Seçimi: Müşteriler kalıp/beden bilgisi arıyor. Açıklamada dar/normal/bol kalıp bilgisini ve ara beden tavsiyesini net yazın.',
   },
   {
     pattern:
-      /(^|[^a-zçğıöşü])(ölçü|ölçüsü|cm|mm|kaç\s+ml|litre|ağırlık|boyut|boyutu|küçük\s+geldi|büyük\s+geldi)($|[^a-zçğıöşü])/i,
+      /(^|[^a-zçğıöşü])(ölçü|ölçüsü|cm|mm|kaç\s+ml|litre|ağırlık|boyut|boyutu|küçük\s+geldi|büyük\s+geldi|inch(?:es)?|size|dimensions?|weight|smaller\s+than|bigger\s+than)($|[^a-zçğıöşü])/i,
     topic: 'Ölçü & Boyut',
     qa: '• Net Ölçüler: Müşteriler boyut/ölçü detayına dikkat ediyor. En, boy, yükseklik (cm) veya hacim (ml) bilgisini net rakamlarla belirtin.',
   },
   {
     pattern:
-      /(^|[^a-zçğıöşü])(astar|iç\s+göster|kumaş|pamuk|materyal|çelik|plastik|mıknatıs|kalite|kalitesi)($|[^a-zçğıöşü])/i,
+      /(^|[^a-zçğıöşü])(astar|iç\s+göster|kumaş|pamuk|materyal|çelik|plastik|mıknatıs|kalite|kalitesi|material|fabric|cotton|steel|leather|wooden|ceramic|sturdy|quality)($|[^a-zçğıöşü])/i,
     topic: 'Materyal & Kalite',
     qa: '• Materyal & Kalite: Kullanılan ana malzemeyi ve dayanıklılık bilgisini (mıknatıs gücü, kumaş oranı, gövde malzemesi vb.) açıkça yazın.',
   },
   {
     pattern:
-      /(^|[^a-zçğıöşü])(kaç\s+adet|kaç\s+parça|tek\s+mi|çift\s+mi|paket\s+içeriği|kutudan|eksik\s+geldi|eksik\s+çıktı|parça\s+eksik)($|[^a-zçğıöşü])/i,
+      /(^|[^a-zçğıöşü])(kaç\s+adet|kaç\s+parça|tek\s+mi|çift\s+mi|paket\s+içeriği|kutudan|eksik\s+geldi|eksik\s+çıktı|parça\s+eksik|how\s+many|included|missing|comes?\s+with|pack\s+of|set\s+of)($|[^a-zçğıöşü])/i,
     topic: 'Paket İçeriği',
     qa: '• Paket İçeriği: Sipariş içeriğindeki net adet ve parça sayısını başlık ve açıklamada birebir eşitleyin.',
   },
   {
     pattern:
-      /(^|[^a-zçğıöşü])(renk|rengi|tonu|mat\s+mı|parlak\s+mı|farklı\s+renk)($|[^a-zçğıöşü])/i,
+      /(^|[^a-zçğıöşü])(renk|rengi|tonu|mat\s+mı|parlak\s+mı|farklı\s+renk|color|colour|shade|matte|glossy)($|[^a-zçğıöşü])/i,
     topic: 'Renk & Görünüm',
     qa: '• Renk & Görünüm: Işık farkından doğabilecek ufak ton değişiklikleri dışında ürün görselle birebir aynı renktedir.',
   },
 ];
 
 const COMPLAINT_REGEX =
-  /(kırık|kırıldı|yırtık|hasar|bozuk|çalışmıyor|eksik|küçük\s+geldi|büyük\s+geldi|dar\s+geldi|soldu|döküldü|akıyor|iade|beğenmedim|kötü|berbat|pişman|defolu|çizik|yanlış\s+geldi|geç\s+geldi|kalitesiz|zayıf|kopuyor|kokuyor|tutmuyor)/i;
+  /(kırık|kırıldı|yırtık|hasar|bozuk|çalışmıyor|eksik|küçük\s+geldi|büyük\s+geldi|dar\s+geldi|soldu|döküldü|akıyor|iade|beğenmedim|kötü|berbat|pişman|defolu|çizik|yanlış\s+geldi|geç\s+geldi|kalitesiz|zayıf|kopuyor|kokuyor|tutmuyor|broken|damaged|cracked|defective|missing|wrong\s+item|disappointed|terrible|poor\s+quality|cheap|refund|return|leaked?|scratched|late\s+delivery|didn'?t\s+work|stopped\s+working|smaller\s+than)/i;
 
 const QUESTION_REGEX =
-  /(\?|var\s+mı|olur\s+mu|uygun\s+mu|uyar\s+mı|yıkanır\s+mı|kaç\s+(adet|cm|parça|yaş|kg|ml|litre))/i;
+  /(\?|var\s+mı|olur\s+mu|uygun\s+mu|uyar\s+mı|yıkanır\s+mı|kaç\s+(adet|cm|parça|yaş|kg|ml|litre)|does\s+it|is\s+it|can\s+it|will\s+it|how\s+(many|much|big|long))/i;
 
 const POSITIVE_REGEX =
-  /(harika|güzel|mükemmel|süper|kaliteli|tavsiye|beğendim|bayıldım|sağlam|güçlü|çok\s+iyi|memnun|severek|teşekkür|sorunsuz|tam\s+oldu)/i;
+  /(harika|güzel|mükemmel|süper|kaliteli|tavsiye|beğendim|bayıldım|sağlam|güçlü|çok\s+iyi|memnun|severek|teşekkür|sorunsuz|tam\s+oldu|amazing|awesome|great|love\s+it|loved|perfect|excellent|beautiful|gorgeous|sturdy|recommend|fast\s+shipping|well\s+packaged|worth\s+it|wonderful|happy\s+with|good\s+quality)/i;
 
 function truncateSnippet(line: string, max = 140): string {
   const clean = line.replace(/\s+/g, ' ').trim();

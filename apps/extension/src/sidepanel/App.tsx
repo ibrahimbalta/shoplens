@@ -130,6 +130,7 @@ interface CompareSnapshot {
   qualityScore: number;
   seoScore: number;
   priceTry: number | null;
+  currency?: string;
   imageCount: number;
   descLength: number;
   findingCount: number;
@@ -224,6 +225,7 @@ export function App() {
   // Store page scan state
   const [storeScanning, setStoreScanning] = useState(false);
   const [storeUrlInfo, setStoreUrlInfo] = useState<string | null>(null);
+  const [storeCurrency, setStoreCurrency] = useState<string>('TRY');
   const [storeCards, setStoreCards] = useState<
     (StoreCardSummary & { quickScore: number; issue: string | null })[]
   >([]);
@@ -671,10 +673,23 @@ export function App() {
     }
   }
 
+  async function ensureActiveTabPermission(): Promise<void> {
+    if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (tab?.url && /^https:\/\//i.test(tab.url)) {
+        await ensureOriginPermissionForUrls([tab.url]);
+      }
+    }
+  }
+
   async function handleAuditPage() {
     if (!isPro && remainingFreeAudits <= 0) {
       setError(
-        `Ücretsiz günlük ${FREE_DAILY_AUDIT_LIMIT} ürün denetim hakkınız doldu. Sınırsız denetim için ShopLens Pro lisansınızı aktif edin.`,
+        tr(
+          lang,
+          `Ücretsiz günlük ${FREE_DAILY_AUDIT_LIMIT} ürün denetim hakkınız doldu. Sınırsız denetim için ShopLens Pro lisansınızı aktif edin.`,
+          `Daily free quota (${FREE_DAILY_AUDIT_LIMIT} audits) reached. Activate ShopLens Pro for unlimited audits.`,
+        ),
       );
       setTab('settings');
       return;
@@ -684,14 +699,11 @@ export function App() {
     setError(null);
     setModeNote(null);
     setWarnings([]);
+    setVisionResult(null);
+    setVisionError(null);
 
     try {
-      if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
-        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-        if (tab?.url && /^https:\/\//i.test(tab.url)) {
-          await ensureOriginPermissionForUrls([tab.url]);
-        }
-      }
+      await ensureActiveTabPermission();
 
       const extractRes = (await chrome.runtime.sendMessage({
         type: 'EXTRACT_ACTIVE_TAB',
@@ -703,7 +715,7 @@ export function App() {
       };
 
       if (!extractRes?.ok || !extractRes.data) {
-        setError(extractRes?.error ?? 'Ürün verisi okunamadı.');
+        setError(extractRes?.error ?? tr(lang, 'Ürün verisi okunamadı.', 'Could not read product data from page.'));
         setLoading(false);
         return;
       }
@@ -711,7 +723,7 @@ export function App() {
       await runAuditOnPayload(extractRes.data, extractRes.extras);
       recordFreeAuditUse();
     } catch {
-      setError('Denetim sırasında beklenmedik bir hata oluştu.');
+      setError(tr(lang, 'Denetim sırasında beklenmedik bir hata oluştu.', 'Unexpected error occurred during audit.'));
     } finally {
       setLoading(false);
     }
@@ -737,17 +749,56 @@ export function App() {
   async function handlePullPriceFromPage() {
     setError(null);
     try {
+      await ensureActiveTabPermission();
       const res = (await chrome.runtime.sendMessage({
         type: 'GET_ACTIVE_PAGE_EXTRAS',
       })) as { ok: boolean; data?: PageExtrasPayload; error?: string };
       if (res?.ok && res.data?.priceTry) {
-        setSalePrice(res.data.priceTry);
         setPageExtras(res.data);
+        const curr = (res.data.currency || 'TRY').toUpperCase();
+        if (curr === 'USD' && usdTryRate > 0) {
+          const converted = Number((res.data.priceTry * usdTryRate).toFixed(2));
+          setSalePrice(converted);
+          setModeNote(
+            tr(
+              lang,
+              `Fiyat $${res.data.priceTry} × ${usdTryRate} = ${converted.toLocaleString('tr-TR')} TL olarak çekildi.`,
+              `Price pulled as $${res.data.priceTry} × ${usdTryRate} = ${converted.toLocaleString('tr-TR')} TL.`,
+            ),
+          );
+        } else if (curr === 'EUR' && eurTryRate > 0) {
+          const converted = Number((res.data.priceTry * eurTryRate).toFixed(2));
+          setSalePrice(converted);
+          setModeNote(
+            tr(
+              lang,
+              `Fiyat €${res.data.priceTry} × ${eurTryRate} = ${converted.toLocaleString('tr-TR')} TL olarak çekildi.`,
+              `Price pulled as €${res.data.priceTry} × ${eurTryRate} = ${converted.toLocaleString('tr-TR')} TL.`,
+            ),
+          );
+        } else if (curr === 'TRY') {
+          setSalePrice(res.data.priceTry);
+        } else {
+          setSalePrice(res.data.priceTry);
+          setModeNote(
+            tr(
+              lang,
+              `Fiyat ${res.data.priceTry} ${formatCurrencyLabel(curr)} olarak çekildi — kâr hesabı TL bazlıdır, gerekirse kur çevirip güncelleyin.`,
+              `Pulled ${res.data.priceTry} ${formatCurrencyLabel(curr)} — profit calculator uses TRY, adjust to TRY if needed.`,
+            ),
+          );
+        }
       } else {
-        setError('Sayfadan otomatik fiyat okunamadı; satış fiyatını elle girebilirsiniz.');
+        setError(
+          tr(
+            lang,
+            'Sayfadan otomatik fiyat okunamadı; satış fiyatını elle girebilirsiniz.',
+            'Could not read price from page; enter the sale price manually.',
+          ),
+        );
       }
     } catch {
-      setError('Sayfa fiyatına erişilemedi.');
+      setError(tr(lang, 'Sayfa fiyatına erişilemedi.', 'Could not access page price.'));
     }
   }
 
@@ -762,7 +813,7 @@ export function App() {
         setFaqResult({ ...aiRes.data, insights: localSummary.insights });
         return;
       }
-      setError(`Yerel özet üretildi (AI atlandı: ${aiRes.error})`);
+      setError(tr(lang, `Yerel özet üretildi (AI atlandı: ${aiRes.error})`, `Local summary generated (AI skipped: ${aiRes.error})`));
     }
     setFaqResult(localSummary);
   }
@@ -771,12 +822,13 @@ export function App() {
     setReviewLoading(true);
     setError(null);
     try {
+      await ensureActiveTabPermission();
       const res = (await chrome.runtime.sendMessage({
         type: 'GET_ACTIVE_PAGE_EXTRAS',
       })) as { ok: boolean; data?: PageExtrasPayload; error?: string };
 
       if (!res?.ok || !res.data) {
-        setError(res?.error ?? 'Sayfadaki yorumlar okunamadı.');
+        setError(res?.error ?? tr(lang, 'Sayfadaki yorumlar okunamadı.', 'Could not read reviews from page.'));
         return;
       }
       const list = res.data.reviewsAndQuestions;
@@ -786,9 +838,15 @@ export function App() {
         await generateFaqForLines(list);
       } else {
         setError(
-          'Bu sayfada açık yorum/soru tespit edilemedi. Pazaryerinde "Değerlendirmeler / Yorumlar" veya "Sorular" sekmesine tıklayıp sayfayı biraz aşağı kaydırdıktan sonra tekrar deneyin ya da yorumları aşağıya yapıştırın.',
+          tr(
+            lang,
+            'Bu sayfada açık yorum/soru tespit edilemedi. Pazaryerinde "Değerlendirmeler / Yorumlar" veya "Sorular" sekmesine tıklayıp sayfayı biraz aşağı kaydırdıktan sonra tekrar deneyin ya da yorumları aşağıya yapıştırın.',
+            'No visible reviews/questions found on this page. Open the Reviews or Q&A tab, scroll slightly, and retry — or paste them below.',
+          ),
         );
       }
+    } catch {
+      setError(tr(lang, 'Yorum taraması sırasında hata oluştu.', 'Unexpected error while scanning reviews.'));
     } finally {
       setReviewLoading(false);
     }
@@ -810,11 +868,12 @@ export function App() {
   }
 
   async function handleScanStorePage() {
-    if (!requirePro('Toplu Mağaza Tarama')) return;
+    if (!requirePro(tr(lang, 'Toplu Mağaza Tarama', 'Bulk Store Scan'))) return;
     setStoreScanning(true);
     setError(null);
     setStoreCards([]);
     try {
+      await ensureActiveTabPermission();
       const res = (await chrome.runtime.sendMessage({
         type: 'SCAN_ACTIVE_STORE_TAB',
       })) as {
@@ -824,9 +883,20 @@ export function App() {
       };
 
       if (!res?.ok || !res.data) {
-        setError(res?.error ?? 'Mağaza sayfası okunamadı.');
+        setError(res?.error ?? tr(lang, 'Mağaza sayfası okunamadı.', 'Could not read store page.'));
         return;
       }
+
+      const lowerUrl = res.data.pageUrl.toLowerCase();
+      setStoreCurrency(
+        lowerUrl.includes('amazon.co.uk')
+          ? 'GBP'
+          : /amazon\.(de|fr|it|es|nl)/.test(lowerUrl)
+            ? 'EUR'
+            : lowerUrl.includes('amazon.com/') && !lowerUrl.includes('amazon.com.tr')
+              ? 'USD'
+              : 'TRY',
+      );
 
       const parsed = parseTrendyolUrl(res.data.pageUrl);
       setStoreUrlInfo(
@@ -852,7 +922,9 @@ export function App() {
 
           if (card.title.length < 22) {
             quickScore -= 18;
-            issues.push('Başlık çok kısa / açıklayıcı değil');
+            issues.push(
+              tr(lang, 'Başlık çok kısa / açıklayıcı değil', 'Title too short / not descriptive'),
+            );
           }
           if (
             /(kesinlikle\s+(bozulmaz|kırılmaz)|her\s+bedene\s+uyar|tüm\s+cihazlarla\s+uyumlu)/i.test(
@@ -860,19 +932,37 @@ export function App() {
             )
           ) {
             quickScore -= 15;
-            issues.push('Başlıkta yanıltıcı mutlak ifade var');
+            issues.push(
+              tr(
+                lang,
+                'Başlıkta yanıltıcı mutlak ifade var',
+                'Title contains misleading absolute claim',
+              ),
+            );
           }
           if (!isDigitalOrTemplate && !hasSpecOrPack) {
             quickScore -= 10;
-            issues.push('Başlıkta ölçü, adet veya ayırt edici detay yok');
+            issues.push(
+              tr(
+                lang,
+                'Başlıkta ölçü, adet veya ayırt edici detay yok',
+                'No size, count, or key spec in title',
+              ),
+            );
           }
           if (card.rating !== undefined && card.rating < 4.2) {
             quickScore -= card.rating < 3.8 ? 25 : 14;
-            issues.push(`Düşük ürün puanı (${card.rating}★) — yorumları inceleyin`);
+            issues.push(
+              tr(
+                lang,
+                `Düşük ürün puanı (${card.rating}★) — yorumları inceleyin`,
+                `Low rating (${card.rating}★) — inspect reviews`,
+              ),
+            );
           }
           if (!card.imageUrl) {
             quickScore -= 15;
-            issues.push('Görsel önizlemesi okunamadı');
+            issues.push(tr(lang, 'Görsel önizlemesi okunamadı', 'Image preview unreadable'));
           }
 
           return {
@@ -886,9 +976,21 @@ export function App() {
       setStoreCards(evaluated);
       if (evaluated.length === 0) {
         setError(
-          'Bu sayfada mağaza ürün kartı bulunamadı. Görsel vitrin (banner) sekmesindeyseniz mağazadaki "Tüm Ürünler" sekmesine tıklayıp tekrar tarayın.',
+          tr(
+            lang,
+            'Bu sayfada mağaza ürün kartı bulunamadı. Görsel vitrin (banner) sekmesindeyseniz mağazadaki "Tüm Ürünler" sekmesine tıklayıp tekrar tarayın.',
+            'No product cards found on this page. If you are on a banner/showcase tab, switch to the store "All Items" tab and scan again.',
+          ),
         );
       }
+    } catch {
+      setError(
+        tr(
+          lang,
+          'Mağaza taraması sırasında beklenmedik bir hata oluştu.',
+          'Unexpected error while scanning store page.',
+        ),
+      );
     } finally {
       setStoreScanning(false);
     }
@@ -896,7 +998,13 @@ export function App() {
 
   function pinForCompare(slot: 'A' | 'B') {
     if (!extracted || score === null || !seoPkg) {
-      setError('Karşılaştırmaya sabitlemek için önce "Ürün" sekmesinden bir ürünü denetleyin.');
+      setError(
+        tr(
+          lang,
+          'Karşılaştırmaya sabitlemek için önce "Ürün" sekmesinden bir ürünü denetleyin.',
+          'Audit a product in the "Product" tab first before pinning for comparison.',
+        ),
+      );
       return;
     }
     const snap: CompareSnapshot = {
@@ -905,6 +1013,7 @@ export function App() {
       qualityScore: score,
       seoScore: seoPkg.seoScore,
       priceTry: pageExtras?.priceTry ?? null,
+      currency: pageExtras?.currency ?? 'TRY',
       imageCount: extracted.product.images.length,
       descLength: extracted.product.description.length,
       findingCount: findings.length,
@@ -924,7 +1033,7 @@ export function App() {
     if (!requirePro('AI Rakip Stratejisi')) return;
     if (aiMode !== 'byok' || !byokApiKey.trim()) {
       setTab('settings');
-      setError('AI rakip stratejisi için Ayarlar sekmesinden Gemini veya OpenAI anahtarınızı kaydedin.');
+      setError(tr(lang, 'AI rakip stratejisi için Ayarlar sekmesinden Gemini veya OpenAI anahtarınızı kaydedin.', 'Save your Gemini or OpenAI API key in Settings for AI competitor advice.'));
       return;
     }
     setCompareAiLoading(true);
@@ -1041,7 +1150,7 @@ export function App() {
       currencyLabel: formatCurrencyLabel(pageExtras?.currency),
     });
     if (!opened) {
-      setError('Tarayıcı açılır pencereyi engelledi. PDF raporu için açılır pencereye izin verin.');
+      setError(tr(lang, 'Tarayıcı açılır pencereyi engelledi. PDF raporu için açılır pencereye izin verin.', 'Browser blocked the popup window. Allow popups to export the PDF report.'));
     }
   }
 
@@ -1050,7 +1159,7 @@ export function App() {
     if (!requirePro('Vision AI Görsel Kontrolü')) return;
     if (aiMode !== 'byok' || !byokApiKey.trim()) {
       setTab('settings');
-      setError('Görsel AI kontrolü için Ayarlar → Kendi AI sekmesinden Gemini veya OpenAI anahtarınızı kaydedin.');
+      setError(tr(lang, 'Görsel AI kontrolü için Ayarlar → Kendi AI sekmesinden Gemini veya OpenAI anahtarınızı kaydedin.', 'Save your Gemini or OpenAI API key in Settings → BYOK AI for Vision inspection.'));
       return;
     }
     const urls = imageAudits.map((i) => i.url);
@@ -1628,7 +1737,7 @@ export function App() {
                   <option value={20}>%20</option>
                   <option value={10}>%10</option>
                   <option value={1}>%1</option>
-                  <option value={0}>%0 (Muaf)</option>
+                  <option value={0}>{tr(lang, '%0 (Muaf)', '0% (Exempt)')}</option>
                 </select>
               </label>
             </div>
@@ -1726,13 +1835,12 @@ export function App() {
                 </div>
               ) : (
                 <div className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] text-rose-800">
-                  Bu kesinti oranlarıyla %{targetMarginPct} net marja ulaşılamıyor; hedef marjı veya
-                  reklam/komisyon oranını düşürün.
+                  {tr(lang, `Bu kesinti oranlarıyla %${targetMarginPct} net marja ulaşılamıyor; hedef marjı veya reklam/komisyon oranını düşürün.`, `Cannot reach ${targetMarginPct}% net margin with current deductions; lower target margin, ad spend, or commission.`)}
                 </div>
               )}
               <div className="grid grid-cols-2 gap-2 pt-1">
                 <label className="space-y-0.5">
-                  <span className="text-[9.5px] font-semibold text-zinc-500">USD / TL Kuru</span>
+                  <span className="text-[9.5px] font-semibold text-zinc-500">{tr(lang, 'USD / TL Kuru', 'USD / TRY Rate')}</span>
                   <input
                     type="number"
                     step="0.1"
@@ -1742,7 +1850,7 @@ export function App() {
                   />
                 </label>
                 <label className="space-y-0.5">
-                  <span className="text-[9.5px] font-semibold text-zinc-500">EUR / TL Kuru</span>
+                  <span className="text-[9.5px] font-semibold text-zinc-500">{tr(lang, 'EUR / TL Kuru', 'EUR / TRY Rate')}</span>
                   <input
                     type="number"
                     step="0.1"
@@ -2009,8 +2117,8 @@ export function App() {
                   },
                   {
                     label: tr(lang, 'Fiyat', 'Price'),
-                    a: compareA?.priceTry ? `${compareA.priceTry} TL` : '—',
-                    b: compareB?.priceTry ? `${compareB.priceTry} TL` : '—',
+                    a: compareA?.priceTry ? `${compareA.priceTry.toLocaleString('tr-TR')} ${formatCurrencyLabel(compareA.currency)}` : '—',
+                    b: compareB?.priceTry ? `${compareB.priceTry.toLocaleString('tr-TR')} ${formatCurrencyLabel(compareB.currency)}` : '—',
                   },
                   {
                     label: tr(lang, 'Görsel Sayısı', 'Image Count'),
@@ -2269,9 +2377,11 @@ export function App() {
 
               {aiMode === 'local' && (
                 <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 text-[11px] text-emerald-900 leading-relaxed">
-                  <strong>Ücretsiz Yerel Mod aktif.</strong> Hiçbir API anahtarı veya sunucu
-                  gerekmeden 12 kategori kuralı, SEO taslağı, kâr hesabı, yorum analizi ve mağaza
-                  taraması doğrudan tarayıcınızda çalışır.
+                  {lang === 'en' ? (
+                    <><strong>Free Local Mode is active.</strong> 12 category rules, SEO drafts, profit calculator, review miner, and store scan run directly in your browser without any API key or server.</>
+                  ) : (
+                    <><strong>Ücretsiz Yerel Mod aktif.</strong> Hiçbir API anahtarı veya sunucu gerekmeden 12 kategori kuralı, SEO taslağı, kâr hesabı, yorum analizi ve mağaza taraması doğrudan tarayıcınızda çalışır.</>
+                  )}
                 </div>
               )}
 
@@ -2281,15 +2391,17 @@ export function App() {
                     <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 flex items-start gap-2 text-[11px] text-amber-950">
                       <Lock className="h-3.5 w-3.5 text-amber-700 shrink-0 mt-0.5" />
                       <span>
-                        <strong>Pro Özelliği:</strong> Kendi Gemini/OpenAI anahtarınızı kullanmak
-                        için yukarıdan lisansınızı aktif edin. Anahtarınızı şimdiden test
-                        edebilirsiniz.
+                        {lang === 'en' ? (
+                          <><strong>Pro Feature:</strong> Activate your license above to use your own Gemini/OpenAI key. You can test your key right now.</>
+                        ) : (
+                          <><strong>Pro Özelliği:</strong> Kendi Gemini/OpenAI anahtarınızı kullanmak için yukarıdan lisansınızı aktif edin. Anahtarınızı şimdiden test edebilirsiniz.</>
+                        )}
                       </span>
                     </div>
                   )}
                   <div>
                     <label className="block text-[11px] font-semibold text-zinc-700 mb-1">
-                      AI Sağlayıcısı
+                      {tr(lang, 'AI Sağlayıcısı', 'AI Provider')}
                     </label>
                     <div className="grid grid-cols-2 gap-1.5">
                       {(['gemini', 'openai'] as const).map((prov) => (
@@ -2356,7 +2468,7 @@ export function App() {
                         type="button"
                         onClick={() => setShowByokKey((prev) => !prev)}
                         className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700"
-                        title={showByokKey ? 'Gizle' : 'Göster'}
+                        title={showByokKey ? tr(lang, 'Gizle', 'Hide') : tr(lang, 'Göster', 'Show')}
                       >
                         {showByokKey ? (
                           <EyeOff className="h-3.5 w-3.5" />
@@ -2368,7 +2480,7 @@ export function App() {
                     <div className="mt-1 text-[10px] text-zinc-500">
                       {byokProvider === 'gemini' ? (
                         <>
-                          Anahtar:{' '}
+                          {tr(lang, 'Anahtar:', 'Key:')}{' '}
                           <a
                             href="https://aistudio.google.com/apikey"
                             target="_blank"
@@ -2377,11 +2489,11 @@ export function App() {
                           >
                             aistudio.google.com/apikey
                           </a>{' '}
-                          (kısıtlamasız / ücretsiz oluşturabilirsiniz)
+                          {tr(lang, '(ücretsiz oluşturabilirsiniz)', '(create a free key)')}
                         </>
                       ) : (
                         <>
-                          Anahtar:{' '}
+                          {tr(lang, 'Anahtar:', 'Key:')}{' '}
                           <a
                             href="https://platform.openai.com/api-keys"
                             target="_blank"
@@ -2508,8 +2620,8 @@ export function App() {
                   <div className="min-w-0">
                     <div className="text-xs font-semibold text-zinc-900 truncate">{h.title}</div>
                     <div className="text-[10px] text-zinc-400 mt-0.5">
-                      {new Date(h.auditedAt).toLocaleString('tr-TR')} • SEO {h.seoScore}/100 •{' '}
-                      {h.findingCount} bulgu
+                      {new Date(h.auditedAt).toLocaleString(lang === 'en' ? 'en-US' : 'tr-TR')} • SEO {h.seoScore}/100 •{' '}
+                      {h.findingCount} {tr(lang, 'bulgu', 'issues')}
                     </div>
                   </div>
                   <QualityScoreBadge score={h.score} showLabel={false} />
@@ -2600,7 +2712,7 @@ export function App() {
                     {tr(lang, 'En Düşük', 'Lowest')}
                   </div>
                   <div className="font-mono text-xs font-extrabold text-emerald-950 mt-0.5">
-                    {storeMin.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
+                    {storeMin.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} {formatCurrencyLabel(storeCurrency)}
                   </div>
                 </div>
                 <div className="rounded-xl border border-zinc-200 bg-white py-2 px-1">
@@ -2608,7 +2720,7 @@ export function App() {
                     {tr(lang, 'Ortalama', 'Average')}
                   </div>
                   <div className="font-mono text-xs font-extrabold text-zinc-900 mt-0.5">
-                    {storeAvg.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
+                    {storeAvg.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} {formatCurrencyLabel(storeCurrency)}
                   </div>
                 </div>
                 <div className="rounded-xl border border-amber-200 bg-amber-50 py-2 px-1">
@@ -2616,7 +2728,7 @@ export function App() {
                     {tr(lang, 'En Yüksek', 'Highest')}
                   </div>
                   <div className="font-mono text-xs font-extrabold text-amber-950 mt-0.5">
-                    {storeMax.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} TL
+                    {storeMax.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} {formatCurrencyLabel(storeCurrency)}
                   </div>
                 </div>
               </div>
@@ -2638,7 +2750,7 @@ export function App() {
                         )}
                         {card.priceTry !== undefined && (
                           <span className="rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-900">
-                            {card.priceTry.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} TL
+                            {card.priceTry.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} {formatCurrencyLabel(storeCurrency)}
                           </span>
                         )}
                         {card.rating !== undefined && (
@@ -2778,20 +2890,20 @@ export function App() {
             {warnings.length > 0 && (
               <div className="rounded-xl border border-amber-200 bg-white p-3 space-y-2">
                 <div className="text-xs font-bold text-amber-800">
-                  Bazı alanlar okunamadı — elle tamamlayıp yeniden denetleyebilirsiniz:
+                  {tr(lang, 'Bazı alanlar okunamadı — elle tamamlayıp yeniden denetleyebilirsiniz:', 'Some fields could not be read — complete them manually and re-audit:')}
                 </div>
                 <input
                   type="text"
                   value={manualTitle}
                   onChange={(e) => setManualTitle(e.target.value)}
-                  placeholder="Ürün başlığı"
+                  placeholder={tr(lang, 'Ürün başlığı', 'Product title')}
                   className="w-full rounded-lg border border-zinc-300 px-2.5 py-1.5 text-xs"
                 />
                 <textarea
                   rows={3}
                   value={manualDesc}
                   onChange={(e) => setManualDesc(e.target.value)}
-                  placeholder="Ürün açıklaması"
+                  placeholder={tr(lang, 'Ürün açıklaması', 'Product description')}
                   className="w-full rounded-lg border border-zinc-300 px-2.5 py-1.5 text-xs"
                 />
                 <button
@@ -2799,7 +2911,7 @@ export function App() {
                   onClick={handleManualReaudit}
                   className="w-full rounded-lg bg-zinc-900 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800"
                 >
-                  Elle Tamamlanan Bilgiyle Yeniden Denetle
+                  {tr(lang, 'Elle Tamamlanan Bilgiyle Yeniden Denetle', 'Re-audit with Manual Info')}
                 </button>
               </div>
             )}
@@ -2856,7 +2968,7 @@ export function App() {
                               ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                               : 'bg-zinc-50 border-zinc-200 text-zinc-600'
                         }`}
-                        title={`Önceki kayıt: ${priceDelta.previousPrice} (${new Date(priceDelta.previousDate).toLocaleDateString('tr-TR')})`}
+                        title={tr(lang, `Önceki kayıt: ${priceDelta.previousPrice} (${new Date(priceDelta.previousDate).toLocaleDateString('tr-TR')})`, `Previous price: ${priceDelta.previousPrice} (${new Date(priceDelta.previousDate).toLocaleDateString('en-US')})`)}
                       >
                         {priceDelta.direction === 'SAME'
                           ? tr(lang, 'Fiyat sabit', 'Price unchanged')
@@ -2871,7 +2983,7 @@ export function App() {
                     )}
                     {pageExtras?.inStock === false && (
                       <span className="rounded bg-rose-100 border border-rose-200 px-1.5 py-0.5 font-semibold text-rose-800">
-                        Tükendi
+                        {tr(lang, 'Tükendi', 'Out of Stock')}
                       </span>
                     )}
                   </div>
@@ -2943,28 +3055,28 @@ export function App() {
                       </div>
                       <div className="space-y-1">
                         <h3 className="text-sm font-bold text-zinc-900">
-                          Piyasa Fiyatları &amp; Rakip Satıcılar — Pro
+                          {tr(lang, 'Piyasa Fiyatları & Rakip Satıcılar — Pro', 'Market Prices & Competitor Sellers — Pro')}
                         </h3>
                         {(otherSellers.length > 0 || similarProducts.length > 0) ? (
                           <p className="text-[11px] font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
-                            Bu sayfada <strong>{otherSellers.length} rakip satıcı</strong> ve{' '}
-                            <strong>{similarProducts.length} benzer ürün fiyatı</strong> bulundu!
-                            Açmak için Pro lisansınızı girin.
+                            {lang === 'en' ? (
+                              <>Found <strong>{otherSellers.length} competitor sellers</strong> and <strong>{similarProducts.length} similar product prices</strong> on this page! Enter your Pro license to unlock.</>
+                            ) : (
+                              <>Bu sayfada <strong>{otherSellers.length} rakip satıcı</strong> ve <strong>{similarProducts.length} benzer ürün fiyatı</strong> bulundu! Açmak için Pro lisansınızı girin.</>
+                            )}
                           </p>
                         ) : (
                           <p className="text-[11px] text-zinc-500 leading-relaxed">
-                            En düşük / ortalama / en yüksek fiyat aralığı, diğer mağaza teklifleri
-                            ve tek tıkla pazaryeri fiyat karşılaştırması için ShopLens Pro lisansınızı
-                            aktif edin.
+                            {tr(lang, 'En düşük / ortalama / en yüksek fiyat aralığı, diğer mağaza teklifleri ve tek tıkla pazaryeri fiyat karşılaştırması için ShopLens Pro lisansınızı aktif edin.', 'Activate ShopLens Pro for min / avg / max price ranges, competing store offers, and one-click marketplace price lookups.')}
                           </p>
                         )}
                       </div>
                       {(otherSellers.length > 0 || similarProducts.length > 0) && (
                         <div className="space-y-1.5 select-none pointer-events-none opacity-60 blur-[3px]" aria-hidden="true">
                           <div className="grid grid-cols-3 gap-1.5 text-[10px] font-mono">
-                            <div className="rounded bg-emerald-100 py-1.5 text-emerald-900 font-bold">••• TL</div>
-                            <div className="rounded bg-zinc-200 py-1.5 text-zinc-900 font-bold">••• TL</div>
-                            <div className="rounded bg-amber-100 py-1.5 text-amber-900 font-bold">••• TL</div>
+                            <div className="rounded bg-emerald-100 py-1.5 text-emerald-900 font-bold">•••</div>
+                            <div className="rounded bg-zinc-200 py-1.5 text-zinc-900 font-bold">•••</div>
+                            <div className="rounded bg-amber-100 py-1.5 text-amber-900 font-bold">•••</div>
                           </div>
                         </div>
                       )}
@@ -2974,7 +3086,7 @@ export function App() {
                           onClick={() => setTab('settings')}
                           className="rounded-xl bg-[#0B3B36] py-2 text-xs font-semibold text-white hover:bg-[#082c28]"
                         >
-                          Lisans Gir
+                          {tr(lang, 'Lisans Gir', 'Enter License')}
                         </button>
                         <a
                           href={SHOPLENS_PRICING_URL}
@@ -2982,7 +3094,7 @@ export function App() {
                           rel="noreferrer"
                           className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#0B3B36] py-2 text-xs font-semibold text-[#0B3B36] hover:bg-emerald-50"
                         >
-                          <span>Pro Al (499 TL)</span>
+                          <span>{tr(lang, 'Pro Al (499 TL)', 'Get Pro')}</span>
                           <ExternalLink className="h-3 w-3" />
                         </a>
                       </div>
@@ -3036,7 +3148,7 @@ export function App() {
                         </div>
                         {pageExtras?.priceTry && (
                           <div className="rounded-lg bg-zinc-50 border border-zinc-200 px-2.5 py-1.5 text-[11px] text-zinc-700">
-                            Bu ürün (
+                            {tr(lang, 'Bu ürün', 'This item')} (
                             <strong>
                               {pageExtras.priceTry.toLocaleString('tr-TR')}{' '}
                               {formatCurrencyLabel(pageExtras.currency)}
@@ -3047,15 +3159,15 @@ export function App() {
                                 ((pageExtras.priceTry - marketAvg) / marketAvg) * 100,
                               );
                               if (Math.abs(diffPct) < 2) {
-                                return <strong className="text-zinc-900">piyasa ortalamasında.</strong>;
+                                return <strong className="text-zinc-900">{tr(lang, 'piyasa ortalamasında.', 'at market average.')}</strong>;
                               }
                               return diffPct > 0 ? (
                                 <strong className="text-rose-700">
-                                  ortalamanın %{diffPct} üzerinde.
+                                  {tr(lang, `ortalamanın %${diffPct} üzerinde.`, `${diffPct}% above average.`)}
                                 </strong>
                               ) : (
                                 <strong className="text-emerald-700">
-                                  ortalamanın %{Math.abs(diffPct)} altında.
+                                  {tr(lang, `ortalamanın %${Math.abs(diffPct)} altında.`, `${Math.abs(diffPct)}% below average.`)}
                                 </strong>
                               );
                             })()}
@@ -3064,11 +3176,11 @@ export function App() {
                       </div>
                     ) : (
                       <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-[11px] text-amber-900 leading-relaxed">
-                        Bu ürün sayfasında görünür başka satıcı veya benzer ürün fiyatı
-                        okunamadı. Aşağıdaki pazaryeri butonlarından arama sayfasını açıp{' '}
-                        <strong>Mağaza</strong> sekmesinde tarayarak{' '}
-                        <strong>En Düşük / Ortalama / En Yüksek</strong> fiyatları anında
-                        çıkarabilirsiniz.
+                        {lang === 'en' ? (
+                          <>No visible competitor sellers or similar product prices were found on this product page. Open a marketplace search below and scan it in the <strong>Store</strong> tab for instant <strong>Min / Avg / Max</strong> prices.</>
+                        ) : (
+                          <>Bu ürün sayfasında görünür başka satıcı veya benzer ürün fiyatı okunamadı. Aşağıdaki pazaryeri butonlarından arama sayfasını açıp <strong>Mağaza</strong> sekmesinde tarayarak <strong>En Düşük / Ortalama / En Yüksek</strong> fiyatları anında çıkarabilirsiniz.</>
+                        )}
                       </div>
                     )}
 
@@ -3089,7 +3201,7 @@ export function App() {
                                 </div>
                                 {s.rating !== undefined && (
                                   <div className="text-[10px] text-amber-700 font-mono">
-                                    Satıcı puanı: {s.rating.toFixed(1)}
+                                    {tr(lang, 'Satıcı puanı:', 'Seller rating:')} {s.rating.toFixed(1)}
                                   </div>
                                 )}
                               </div>
@@ -3104,7 +3216,7 @@ export function App() {
                                     target="_blank"
                                     rel="noreferrer"
                                     className="text-zinc-500 hover:text-[#0B3B36]"
-                                    title="Mağaza teklifini aç"
+                                    title={tr(lang, 'Mağaza teklifini aç', 'Open store offer')}
                                   >
                                     <ExternalLink className="h-3.5 w-3.5" />
                                   </a>
@@ -3148,7 +3260,7 @@ export function App() {
                                     target="_blank"
                                     rel="noreferrer"
                                     className="text-zinc-500 hover:text-[#0B3B36]"
-                                    title="Benzer ürünü aç"
+                                    title={tr(lang, 'Benzer ürünü aç', 'Open similar product')}
                                   >
                                     <ExternalLink className="h-3.5 w-3.5" />
                                   </a>
@@ -3189,7 +3301,7 @@ export function App() {
                               url: `https://www.etsy.com/search?q=${encodedQuery}`,
                             },
                             {
-                              label: 'Akakçe (Fiyat Kıyas)',
+                              label: tr(lang, 'Akakçe (Fiyat Kıyas)', 'Akakçe (Price Compare)'),
                               url: `https://www.akakce.com/arama/?q=${encodedQuery}`,
                               full: true,
                             },
@@ -3209,8 +3321,11 @@ export function App() {
                           ))}
                         </div>
                         <p className="text-[9.5px] text-zinc-400">
-                          İpucu: Açılan arama sayfasında <strong>Mağaza</strong> sekmesine basıp
-                          tüm ilanların en düşük, ortalama ve en yüksek fiyatını görün.
+                          {lang === 'en' ? (
+                            <>Tip: On the search page that opens, use the <strong>Store</strong> tab to see min, avg, and max prices across all listings.</>
+                          ) : (
+                            <>İpucu: Açılan arama sayfasında <strong>Mağaza</strong> sekmesine basıp tüm ilanların en düşük, ortalama ve en yüksek fiyatını görün.</>
+                          )}
                         </p>
                       </div>
                     )}
@@ -3313,15 +3428,15 @@ export function App() {
                           {pageExtras?.platformLabel || MARKETPLACE_DISPLAY_LABELS[extracted.marketplace]}
                         </div>
                         <div>
-                          <strong className="text-zinc-900">Başlık:</strong> {extracted.product.title}
+                          <strong className="text-zinc-900">{tr(lang, 'Başlık:', 'Title:')}</strong> {extracted.product.title}
                         </div>
                         <div>
-                          <strong className="text-zinc-900">Marka:</strong>{' '}
-                          {extracted.product.brand || 'Tespit edilemedi'}
+                          <strong className="text-zinc-900">{tr(lang, 'Marka:', 'Brand:')}</strong>{' '}
+                          {extracted.product.brand || tr(lang, 'Tespit edilemedi', 'Not detected')}
                         </div>
                         <div>
-                          <strong className="text-zinc-900">Kategori:</strong>{' '}
-                          {extracted.product.category || 'Tespit edilemedi'}
+                          <strong className="text-zinc-900">{tr(lang, 'Kategori:', 'Category:')}</strong>{' '}
+                          {extracted.product.category || tr(lang, 'Tespit edilemedi', 'Not detected')}
                         </div>
                         {pageExtras?.sku && (
                           <div>
@@ -3329,18 +3444,18 @@ export function App() {
                           </div>
                         )}
                         <div>
-                          <strong className="text-zinc-900">Açıklama:</strong>{' '}
+                          <strong className="text-zinc-900">{tr(lang, 'Açıklama:', 'Description:')}</strong>{' '}
                           {extracted.product.description
                             ? `${extracted.product.description.slice(0, 180)}${extracted.product.description.length > 180 ? '…' : ''}`
-                            : 'Boş / okunamadı'}
+                            : tr(lang, 'Boş / okunamadı', 'Empty / unreadable')}
                         </div>
                         <div>
-                          <strong className="text-zinc-900">Varyant / Görsel:</strong>{' '}
-                          {extracted.product.variants.length} varyant • {extracted.product.images.length} görsel
+                          <strong className="text-zinc-900">{tr(lang, 'Varyant / Görsel:', 'Variants / Images:')}</strong>{' '}
+                          {extracted.product.variants.length} {tr(lang, 'varyant', 'variants')} • {extracted.product.images.length} {tr(lang, 'görsel', 'images')}
                         </div>
                         {Object.keys(extracted.product.attributes).length > 0 && (
                           <div className="pt-1 border-t border-zinc-100">
-                            <strong className="text-zinc-900 block mb-1">Okunan Özellikler:</strong>
+                            <strong className="text-zinc-900 block mb-1">{tr(lang, 'Okunan Özellikler:', 'Extracted Specs:')}</strong>
                             <ul className="space-y-0.5 max-h-32 overflow-y-auto">
                               {Object.entries(extracted.product.attributes)
                                 .slice(0, 15)
@@ -3413,7 +3528,7 @@ export function App() {
                               >
                                 <div className="flex items-center justify-between gap-2">
                                   <span className="font-bold text-zinc-900">
-                                    Görsel #{vf.imageIndex}: {vf.title}
+                                    {tr(lang, 'Görsel', 'Image')} #{vf.imageIndex}: {vf.title}
                                   </span>
                                   <span
                                     className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold ${
@@ -3443,7 +3558,7 @@ export function App() {
 
                     {imageAudits.length === 0 ? (
                       <div className="rounded-xl border border-zinc-200 bg-white p-4 text-xs text-zinc-500 text-center">
-                        Sayfada analiz edilebilir ürün görseli bulunamadı.
+                        {tr(lang, 'Sayfada analiz edilebilir ürün görseli bulunamadı.', 'No analyzable product images found on this page.')}
                       </div>
                     ) : (
                       imageAudits.map((img, i) => (
@@ -3453,7 +3568,7 @@ export function App() {
                         >
                           <img
                             src={img.url}
-                            alt={`Görsel ${i + 1}`}
+                            alt={`${tr(lang, 'Görsel', 'Image')} ${i + 1}`}
                             className="h-12 w-12 rounded-lg object-cover border border-zinc-200 shrink-0"
                           />
                           <div className="min-w-0 flex-1">
@@ -3501,7 +3616,7 @@ export function App() {
                         >
                           <div className="flex items-center justify-between">
                             <span className="text-[10px] font-semibold text-zinc-500">
-                              {t.angle} ({t.charCount} krk)
+                              {t.angle} ({t.charCount} {tr(lang, 'krk', 'chars')})
                             </span>
                             <button
                               type="button"
@@ -3592,7 +3707,7 @@ export function App() {
                               type="button"
                               onClick={() => copyWithFeedback(tag, `et-${tag}`)}
                               className="rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-medium text-amber-950 hover:bg-amber-100"
-                              title="Tıkla ve kopyala"
+                              title={tr(lang, 'Tıkla ve kopyala', 'Click to copy')}
                             >
                               {copiedKey === `et-${tag}` ? `✓ ${tag}` : tag}
                             </button>
@@ -3651,7 +3766,7 @@ export function App() {
                               }
                               className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#0B3B36] hover:underline"
                             >
-                              {copiedKey === 'amz-backend' ? 'Kopyalandı' : 'Kopyala'}
+                              {copiedKey === 'amz-backend' ? tr(lang, 'Kopyalandı', 'Copied') : tr(lang, 'Kopyala', 'Copy')}
                             </button>
                           </div>
                           <p className="text-[10px] font-mono text-zinc-600 break-words">
