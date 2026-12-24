@@ -4184,106 +4184,158 @@ export function App() {
                       </div>
                     </div>
 
-                    {/* Etsy 13 SEO Tags (<= 20 chars each) */}
-                    {etsyTags.length > 0 && (
-                      <div className="rounded-xl border border-amber-200 bg-white p-3.5 space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-amber-950">
-                            {tr(lang, 'Etsy 13 Etiket', 'Etsy 13 Tags')} ({etsyTags.length}/13 • ≤20{' '}
-                            {tr(lang, 'krk', 'chars')})
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => copyWithFeedback(etsyTags.join(', '), 'etsy-tags')}
-                            className="inline-flex items-center gap-1 rounded bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-semibold text-amber-900 hover:bg-amber-100"
-                          >
-                            {copiedKey === 'etsy-tags' ? (
-                              <Check className="h-3 w-3 text-emerald-600" />
-                            ) : (
-                              <Copy className="h-3 w-3" />
-                            )}
-                            <span>
-                              {copiedKey === 'etsy-tags'
-                                ? tr(lang, 'Kopyalandı', 'Copied')
-                                : tr(lang, 'Tümünü Kopyala', 'Copy All')}
-                            </span>
-                          </button>
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {etsyTags.map((tag) => (
-                            <button
-                              key={tag}
-                              type="button"
-                              onClick={() => copyWithFeedback(tag, `et-${tag}`)}
-                              className="rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-medium text-amber-950 hover:bg-amber-100"
-                              title={tr(lang, 'Tıkla ve kopyala', 'Click to copy')}
-                            >
-                              {copiedKey === `et-${tag}` ? `✓ ${tag}` : tag}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
+                    {/* Platform-aware Etsy 13 Tags & Amazon 5 Bullets (expanded only on matching marketplace) */}
+                    {(() => {
+                      const isEtsyPage = extracted.marketplace === 'ETSY';
+                      const isAmazonPage = extracted.marketplace === 'AMAZON_TR';
 
-                    {/* Amazon 5 Bullet Points & Backend Search Terms (<= 249 bytes) */}
-                    {amazonKit && (
-                      <div className="rounded-xl border border-sky-200 bg-white p-3.5 space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-sky-950">
-                            {tr(
-                              lang,
-                              'Amazon 5 Bullet Point & Backend Terms',
-                              'Amazon 5 Bullet Points & Backend Terms',
-                            )}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => copyWithFeedback(amazonKit.bullets.join('\n'), 'amz-bullets')}
-                            className="inline-flex items-center gap-1 rounded bg-sky-50 border border-sky-200 px-2 py-0.5 text-[10px] font-semibold text-sky-900 hover:bg-sky-100"
-                          >
-                            {copiedKey === 'amz-bullets' ? (
-                              <Check className="h-3 w-3 text-emerald-600" />
-                            ) : (
-                              <Copy className="h-3 w-3" />
-                            )}
-                            <span>
-                              {copiedKey === 'amz-bullets'
-                                ? tr(lang, 'Kopyalandı', 'Copied')
-                                : tr(lang, '5 Madde', 'Copy 5')}
-                            </span>
-                          </button>
-                        </div>
-                        <ul className="space-y-1.5 text-[10.5px] text-zinc-700 leading-snug">
-                          {amazonKit.bullets.map((b, i) => (
-                            <li
-                              key={i}
-                              className="rounded-lg bg-sky-50/60 border border-sky-100 px-2.5 py-1.5"
-                            >
-                              {b}
-                            </li>
-                          ))}
-                        </ul>
-                        <div className="rounded-lg bg-zinc-50 border border-zinc-200 p-2.5 space-y-1">
-                          <div className="flex items-center justify-between">
-                            <span className="text-[10px] font-bold text-zinc-700">
-                              Backend Search Terms ({amazonKit.backendBytes}/249 byte)
+                      const etsyCard = etsyTags.length > 0 && (
+                        <div className="rounded-xl border border-amber-200 bg-white p-3.5 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-amber-950">
+                              {tr(lang, 'Etsy 13 Etiket', 'Etsy 13 Tags')} ({etsyTags.length}/13 • ≤20{' '}
+                              {tr(lang, 'krk', 'chars')})
                             </span>
                             <button
                               type="button"
-                              onClick={() =>
-                                copyWithFeedback(amazonKit.backendSearchTerms, 'amz-backend')
-                              }
-                              className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#0B3B36] hover:underline"
+                              onClick={() => copyWithFeedback(etsyTags.join(', '), 'etsy-tags')}
+                              className="inline-flex items-center gap-1 rounded bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-semibold text-amber-900 hover:bg-amber-100"
                             >
-                              {copiedKey === 'amz-backend' ? tr(lang, 'Kopyalandı', 'Copied') : tr(lang, 'Kopyala', 'Copy')}
+                              {copiedKey === 'etsy-tags' ? (
+                                <Check className="h-3 w-3 text-emerald-600" />
+                              ) : (
+                                <Copy className="h-3 w-3" />
+                              )}
+                              <span>
+                                {copiedKey === 'etsy-tags'
+                                  ? tr(lang, 'Kopyalandı', 'Copied')
+                                  : tr(lang, 'Tümünü Kopyala', 'Copy All')}
+                              </span>
                             </button>
                           </div>
-                          <p className="text-[10px] font-mono text-zinc-600 break-words">
-                            {amazonKit.backendSearchTerms || '—'}
-                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {etsyTags.map((tag) => (
+                              <button
+                                key={tag}
+                                type="button"
+                                onClick={() => copyWithFeedback(tag, `et-${tag}`)}
+                                className="rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-medium text-amber-950 hover:bg-amber-100"
+                                title={tr(lang, 'Tıkla ve kopyala', 'Click to copy')}
+                              >
+                                {copiedKey === `et-${tag}` ? `✓ ${tag}` : tag}
+                              </button>
+                            ))}
+                          </div>
                         </div>
-                      </div>
-                    )}
+                      );
+
+                      const amazonCard = amazonKit && (
+                        <div className="rounded-xl border border-sky-200 bg-white p-3.5 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-sky-950">
+                              {tr(
+                                lang,
+                                'Amazon 5 Bullet Point & Backend Terms',
+                                'Amazon 5 Bullet Points & Backend Terms',
+                              )}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => copyWithFeedback(amazonKit.bullets.join('\n'), 'amz-bullets')}
+                              className="inline-flex items-center gap-1 rounded bg-sky-50 border border-sky-200 px-2 py-0.5 text-[10px] font-semibold text-sky-900 hover:bg-sky-100"
+                            >
+                              {copiedKey === 'amz-bullets' ? (
+                                <Check className="h-3 w-3 text-emerald-600" />
+                              ) : (
+                                <Copy className="h-3 w-3" />
+                              )}
+                              <span>
+                                {copiedKey === 'amz-bullets'
+                                  ? tr(lang, 'Kopyalandı', 'Copied')
+                                  : tr(lang, '5 Madde', 'Copy 5')}
+                              </span>
+                            </button>
+                          </div>
+                          <ul className="space-y-1.5 text-[10.5px] text-zinc-700 leading-snug">
+                            {amazonKit.bullets.map((b, i) => (
+                              <li
+                                key={i}
+                                className="rounded-lg bg-sky-50/60 border border-sky-100 px-2.5 py-1.5"
+                              >
+                                {b}
+                              </li>
+                            ))}
+                          </ul>
+                          <div className="rounded-lg bg-zinc-50 border border-zinc-200 p-2.5 space-y-1">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[10px] font-bold text-zinc-700">
+                                Backend Search Terms ({amazonKit.backendBytes}/249 byte)
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  copyWithFeedback(amazonKit.backendSearchTerms, 'amz-backend')
+                                }
+                                className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#0B3B36] hover:underline"
+                              >
+                                {copiedKey === 'amz-backend' ? tr(lang, 'Kopyalandı', 'Copied') : tr(lang, 'Kopyala', 'Copy')}
+                              </button>
+                            </div>
+                            <p className="text-[10px] font-mono text-zinc-600 break-words">
+                              {amazonKit.backendSearchTerms || '—'}
+                            </p>
+                          </div>
+                        </div>
+                      );
+
+                      if (isEtsyPage) {
+                        return (
+                          <>
+                            {etsyCard}
+                            {amazonCard && (
+                              <details className="rounded-xl border border-zinc-200 bg-white p-3">
+                                <summary className="cursor-pointer text-[11px] font-bold text-zinc-700">
+                                  {tr(lang, 'Diğer Pazaryeri: Amazon Kit', 'Other Marketplace: Amazon Kit')}
+                                </summary>
+                                <div className="mt-2.5">{amazonCard}</div>
+                              </details>
+                            )}
+                          </>
+                        );
+                      }
+
+                      if (isAmazonPage) {
+                        return (
+                          <>
+                            {amazonCard}
+                            {etsyCard && (
+                              <details className="rounded-xl border border-zinc-200 bg-white p-3">
+                                <summary className="cursor-pointer text-[11px] font-bold text-zinc-700">
+                                  {tr(lang, 'Diğer Pazaryeri: Etsy 13 Etiket', 'Other Marketplace: Etsy 13 Tags')}
+                                </summary>
+                                <div className="mt-2.5">{etsyCard}</div>
+                              </details>
+                            )}
+                          </>
+                        );
+                      }
+
+                      return (etsyCard || amazonCard) ? (
+                        <details className="rounded-xl border border-zinc-200 bg-white p-3">
+                          <summary className="cursor-pointer text-[11px] font-bold text-zinc-700">
+                            {tr(
+                              lang,
+                              'İhracat / Diğer Pazaryeri Araçları (Etsy & Amazon)',
+                              'Cross-Marketplace Export Tools (Etsy & Amazon)',
+                            )}
+                          </summary>
+                          <div className="mt-2.5 space-y-2.5">
+                            {etsyCard}
+                            {amazonCard}
+                          </div>
+                        </details>
+                      ) : null;
+                    })()}
                   </div>
                 )}
 

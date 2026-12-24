@@ -96,11 +96,23 @@ export function generateEtsyTags(product: ProductInput): string[] {
 
   const uniqueWords = Array.from(new Set(words));
 
-  // 1. Prefer high-intent 2-word phrases that fit inside Etsy's 20-char limit
-  for (let i = 0; i < uniqueWords.length - 1 && tags.length < 8; i++) {
-    const pair = `${uniqueWords[i]} ${uniqueWords[i + 1]}`;
-    if (pair.length <= 20) {
-      pushTag(pair);
+  // 1. Prefer high-intent 2-word phrases WITHIN meaningful title segments (never across "-", "|", or numbers)
+  const titleSegments = product.title
+    .split(/[-–—|/,;•()]+|\b\d+\b/)
+    .map((seg) =>
+      seg
+        .split(/\s+/)
+        .map(normalizeToken)
+        .filter((w) => w.length >= 3 && w.length <= 18 && !STOP_WORDS.has(w) && !/^\d+$/.test(w)),
+    )
+    .filter((seg) => seg.length >= 2);
+
+  for (const seg of titleSegments) {
+    for (let i = 0; i < seg.length - 1 && tags.length < 8; i++) {
+      const pair = `${seg[i]} ${seg[i + 1]}`;
+      if (pair.length <= 20) {
+        pushTag(pair);
+      }
     }
   }
 
@@ -149,38 +161,73 @@ export function generateAmazonListingKit(product: ProductInput): AmazonListingKi
   const brand = product.brand?.trim();
   const attrEntries = Object.entries(product.attributes).slice(0, 6);
   const dimEntries = Object.entries(product.dimensions).slice(0, 4);
+  const isTurkish =
+    product.marketplace === 'TRENDYOL' ||
+    product.marketplace === 'HEPSIBURADA' ||
+    product.marketplace === 'N11' ||
+    /[ğüşöçıİĞÜŞÖÇ]/.test(`${title} ${product.description}`);
+
+  // Clean marketplace-specific promo boilerplate from description sentences
+  const cleanFirstSentence = product.description
+    .split(/[.!?\n]/)
+    .map((s) => s.trim())
+    .find(
+      (s) =>
+        s.length >= 20 &&
+        !/(trendyol['’]?a\s+özel|hepsiburada['’]?ya\s+özel|n11['’]?e\s+özel|yorumlarını\s+inceleyin|kampanya\s+fiyat)/i.test(
+          s,
+        ),
+    );
 
   // Bullet 1: Core value proposition
-  bullets.push(
-    brand
-      ? `ORIGINAL ${brand.toUpperCase()} QUALITY: ${title} — designed for reliable daily use and consistent results.`
-      : `CORE DESIGN: ${title} — crafted for dependable performance and clean presentation.`,
-  );
+  if (isTurkish) {
+    bullets.push(
+      brand
+        ? `ORİJİNAL ${brand.toUpperCase()} KALİTESİ: ${title} — günlük kullanımda güvenilir ve uzun ömürlü performans için tasarlandı.`
+        : `ÖNE ÇIKAN TASARIM: ${title} — pratik ve uzun ömürlü kullanım sunar.`,
+    );
+  } else {
+    bullets.push(
+      brand
+        ? `ORIGINAL ${brand.toUpperCase()} QUALITY: ${title} — designed for reliable daily use and consistent results.`
+        : `CORE DESIGN: ${title} — crafted for dependable performance and clean presentation.`,
+    );
+  }
 
   // Bullet 2: Dimensions / Capacity / Fit
   if (dimEntries.length > 0) {
     bullets.push(
-      `PRECISE MEASUREMENTS: ${dimEntries.map(([k, v]) => `${k}: ${v}`).join(' • ')} — verify dimensions before ordering to avoid returns.`,
+      isTurkish
+        ? `NET ÖLÇÜ & KAPASİTE: ${dimEntries.map(([k, v]) => `${k}: ${v}`).join(' • ')} — iade yaşamamak için sipariş öncesi ölçüleri kontrol edin.`
+        : `PRECISE MEASUREMENTS: ${dimEntries.map(([k, v]) => `${k}: ${v}`).join(' • ')} — verify dimensions before ordering to avoid returns.`,
     );
   } else {
     bullets.push(
-      'CLEAR SPECIFICATIONS: Check listed size, capacity, and compatibility details prior to checkout for the right fit.',
+      isTurkish
+        ? 'TEKNİK ÖZELLİKLER: Sipariş öncesinde ürün ölçü, yaş/beden ve uyumluluk bilgilerini kontrol etmeniz önerilir.'
+        : 'CLEAR SPECIFICATIONS: Check listed size, capacity, and compatibility details prior to checkout for the right fit.',
     );
   }
 
   // Bullet 3: Materials / Technical specs
   if (attrEntries.length > 0) {
     bullets.push(
-      `KEY SPECIFICATIONS: ${attrEntries
-        .slice(0, 4)
-        .map(([k, v]) => `${k}: ${v}`)
-        .join(' | ')}.`,
+      isTurkish
+        ? `TEMEL ÖZELLİKLER: ${attrEntries
+            .slice(0, 4)
+            .map(([k, v]) => `${k}: ${v}`)
+            .join(' | ')}.`
+        : `KEY SPECIFICATIONS: ${attrEntries
+            .slice(0, 4)
+            .map(([k, v]) => `${k}: ${v}`)
+            .join(' | ')}.`,
     );
-  } else if (product.description.trim().length >= 40) {
-    const firstSentence = product.description.split(/[.!?\n]/)[0]?.trim() ?? '';
-    if (firstSentence.length >= 20) {
-      bullets.push(`PRODUCT DETAILS: ${firstSentence.slice(0, 180)}.`);
-    }
+  } else if (cleanFirstSentence) {
+    bullets.push(
+      isTurkish
+        ? `ÜRÜN DETAYLARI: ${cleanFirstSentence.slice(0, 180)}.`
+        : `PRODUCT DETAILS: ${cleanFirstSentence.slice(0, 180)}.`,
+    );
   }
 
   // Bullet 4: Variant / Package options or use-case
@@ -190,20 +237,32 @@ export function generateAmazonListingKit(product: ProductInput): AmazonListingKi
       .map((v) => [v.color, v.size].filter(Boolean).join(' / '))
       .filter(Boolean)
       .join(', ');
-    bullets.push(
-      opts
-        ? `AVAILABLE OPTIONS: Offered in ${opts} — choose your preferred option directly on the listing.`
-        : `PACKAGE READY: Includes ${title} packaged securely for safe delivery.`,
-    );
+    if (isTurkish) {
+      bullets.push(
+        opts
+          ? `MEVCUT SEÇENEKLER: ${opts} — ihtiyacınıza uygun seçeneği sipariş ekranından seçebilirsiniz.`
+          : `PAKET İÇERİĞİ: ${title} güvenli ve koruyucu ambalajıyla gönderilir.`,
+      );
+    } else {
+      bullets.push(
+        opts
+          ? `AVAILABLE OPTIONS: Offered in ${opts} — choose your preferred option directly on the listing.`
+          : `PACKAGE READY: Includes ${title} packaged securely for safe delivery.`,
+      );
+    }
   } else {
     bullets.push(
-      'CARE & PACKAGING: Carefully inspected and packed to arrive safely; follow included care guidelines for lasting quality.',
+      isTurkish
+        ? 'BAKIM & PAKETLEME: Ürün özenle kontrol edilip koruyucu ambalajla gönderilir; uzun ömür için bakım talimatlarına uyun.'
+        : 'CARE & PACKAGING: Carefully inspected and packed to arrive safely; follow included care guidelines for lasting quality.',
     );
   }
 
   // Bullet 5: Buyer confidence / anti-return clarity
   bullets.push(
-    'ORDER WITH CONFIDENCE: Review all gallery photos and specifications before purchase; reach out anytime for sizing or compatibility questions.',
+    isTurkish
+      ? 'GÜVENLE SİPARİŞ VERİN: Satın almadan önce tüm görselleri ve özellikleri inceleyin; ölçü veya uyumluluk sorularınızı mesajla sorabilirsiniz.'
+      : 'ORDER WITH CONFIDENCE: Review all gallery photos and specifications before purchase; reach out anytime for sizing or compatibility questions.',
   );
 
   // Backend search terms: exclude words already present in title, stay strictly <= 249 UTF-8 bytes

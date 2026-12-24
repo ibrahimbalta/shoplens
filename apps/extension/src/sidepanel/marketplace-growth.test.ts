@@ -45,4 +45,25 @@ describe('marketplace growth helpers', () => {
     expect(words).not.toContain('station');
     expect(words.length).toBeGreaterThan(3);
   });
+
+  it('does not join cross-dash Etsy tags and emits Turkish Amazon bullets without Trendyol boilerplate', () => {
+    const trToy = ProductInputSchema.parse({
+      marketplace: 'TRENDYOL',
+      brand: 'M&H',
+      title: 'M&H Geometrik Şekil Eşleştirme - 42 Parça Ayıcık Oyunu - 16 Görevli Eğitici ve Öğretici Zeka Oyunu',
+      description: "Trendyol'a özel indirim ve yorumlarını inceleyin. Çocuklar için dayanıklı ahşap zeka oyunu seti.",
+      images: [],
+    });
+
+    const tags = generateEtsyTags(trToy);
+    expect(tags).not.toContain('eşleştirme parça');
+    expect(tags).not.toContain('oyunu görevli');
+    expect(tags).toContain('geometrik şekil');
+    expect(tags).toContain('ayıcık oyunu');
+
+    const kit = generateAmazonListingKit(trToy);
+    expect(kit.bullets[0]).toContain('ORİJİNAL M&H KALİTESİ');
+    expect(kit.bullets[0]).not.toContain('designed for reliable');
+    expect(kit.bullets.join(' ')).not.toMatch(/trendyol['’]?a özel/i);
+  });
 });
