@@ -38,7 +38,7 @@ const MODULES = [
     badge: 'Ürün • Check-Up & Hata',
     color: 'bg-rose-500/20 text-rose-200 border-rose-400/30',
     title: 'Ürün Check-Up & İade Önleyici Denetim',
-    desc: '8 maddelik ürün sağlık skoru (%), ham veri doğrulama ve çapraz alan çelişki dedektörü. Başlık, açıklama, ölçü, materyal ve paket adedi uyuşmazlıklarını anında yakalar; raporu Excel/CSV indirir.',
+    desc: '8 maddelik ürün sağlık skoru (%), yerel fiyat değişim hafızası, ham veri doğrulama ve çapraz alan çelişki dedektörü. Markalı (White-Label) PDF müşteri raporu veya Excel/CSV olarak tek tıkla indirir.',
   },
   {
     icon: Sparkles,
@@ -72,8 +72,8 @@ const MODULES = [
     icon: Store,
     badge: 'Piyasa • Mağaza • Excel',
     color: 'bg-teal-500/20 text-teal-200 border-teal-400/30',
-    title: 'Piyasa Fiyatları, Mağaza & Excel Rapor',
-    desc: 'Diğer satıcıları ve benzer ürünleri En Düşük / Ortalama / En Yüksek olarak sıralar. 60+ ürünlük mağaza ve piyasa listesini Türkçe Excel (CSV) formatında tek tıkla indirir.',
+    title: 'Piyasa Fiyatları, Etsy/Amazon & Excel',
+    desc: 'En Düşük / Ortalama / En Yüksek rakip fiyatları, Etsy 13 etiket (≤20 krk), Amazon 5 bullet point + backend search terms, ters kâr hesabı (USD/EUR kur) ve TR/EN arayüz desteği.',
   },
 ];
 
@@ -107,7 +107,7 @@ export default function HomePage() {
                 ShopLens
               </span>
               <span className="hidden sm:inline-flex rounded bg-emerald-100 px-1.5 py-0.5 font-mono text-[9px] font-bold text-emerald-900">
-                v1.4
+                v1.5
               </span>
             </div>
           </a>
@@ -253,7 +253,7 @@ export default function HomePage() {
             <div className="lg:col-span-7 space-y-3">
               <div className="inline-flex items-center gap-1.5 rounded-md bg-emerald-400/15 border border-emerald-400/30 px-2.5 py-1 font-mono text-[11px] text-emerald-200">
                 <Layers className="h-3.5 w-3.5" />
-                <span>SHOPLENS v1.4 MODÜLLERİ</span>
+                <span>SHOPLENS v1.5 MODÜLLERİ</span>
               </div>
               <h2 className="text-3xl sm:text-4xl font-extrabold tracking-[-0.025em] leading-tight">
                 Beş ayrı araç yerine, tarayıcınızda çalışan tek satıcı kokpiti.

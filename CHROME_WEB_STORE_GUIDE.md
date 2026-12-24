@@ -3,7 +3,7 @@
 Bu dosya, Chrome Web Store Developer Dashboard formuna doğrudan yapıştırabileceğiniz metinleri ve izin gerekçelerini içerir.
 
 ## 1. Yükleme Paketi
-- **ZIP:** `shoplens-extension-v1.4.0.zip` (proje kök dizininde)
+- **ZIP:** `shoplens-extension-v1.5.0.zip` (proje kök dizininde)
 - **İkon:** `apps/extension/public/icons/icon-128.png` (`128×128 px`)
 - **Gizlilik Politikası URL:** Canlı web sitenizde `https://<domaininiz>/gizlilik` (yerelde `http://localhost:3001/gizlilik`)
 

@@ -24,6 +24,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FileText,
   GitCompare,
   History,
   Image as ImageIcon,
@@ -73,6 +74,18 @@ import {
   type DailyAuditUsage,
   type StoredLicenseState,
 } from './license';
+import {
+  generateAmazonListingKit,
+  generateEtsyTags,
+} from './marketplace-growth';
+import { openBrandedPdfReport } from './pdf-report';
+import {
+  computePriceDelta,
+  loadPriceHistory,
+  recordPriceSnapshot,
+  savePriceHistory,
+  type PriceDelta,
+} from './price-tracker';
 
 const MARKETPLACE_DISPLAY_LABELS: Record<MarketplaceType, string> = {
   TRENDYOL: 'Trendyol',
@@ -175,6 +188,14 @@ export function App() {
   const [adSpendPct, setAdSpendPct] = useState<number>(8);
   const [serviceFeeTry, setServiceFeeTry] = useState<number>(8.99);
   const [withholdingPct, setWithholdingPct] = useState<number>(1);
+  const [targetMarginPct, setTargetMarginPct] = useState<number>(25);
+  const [usdTryRate, setUsdTryRate] = useState<number>(38);
+  const [eurTryRate, setEurTryRate] = useState<number>(41);
+
+  // Growth v1.5: Language (TR/EN), White-Label Agency Name, Local Price History Delta
+  const [lang, setLang] = useState<'tr' | 'en'>('tr');
+  const [agencyName, setAgencyName] = useState<string>('');
+  const [priceDelta, setPriceDelta] = useState<PriceDelta | null>(null);
 
   // Module 3: Vision AI Image Audit
   const [visionLoading, setVisionLoading] = useState(false);
@@ -226,9 +247,21 @@ export function App() {
           'compareB',
           LICENSE_STORAGE_KEY,
           DAILY_USAGE_STORAGE_KEY,
+          'shoplensLang',
+          'shoplensAgencyName',
+          'shoplensUsdTryRate',
+          'shoplensEurTryRate',
         ],
         (res) => {
           if (typeof res.apiUrl === 'string') setApiUrl(res.apiUrl);
+          if (res.shoplensLang === 'tr' || res.shoplensLang === 'en') setLang(res.shoplensLang);
+          if (typeof res.shoplensAgencyName === 'string') setAgencyName(res.shoplensAgencyName);
+          if (typeof res.shoplensUsdTryRate === 'number' && res.shoplensUsdTryRate > 0) {
+            setUsdTryRate(res.shoplensUsdTryRate);
+          }
+          if (typeof res.shoplensEurTryRate === 'number' && res.shoplensEurTryRate > 0) {
+            setEurTryRate(res.shoplensEurTryRate);
+          }
           if (typeof res.apiKey === 'string') setApiKey(res.apiKey);
           if (res.aiMode === 'local' || res.aiMode === 'byok' || res.aiMode === 'cloud') {
             setAiMode(res.aiMode);
@@ -443,6 +476,20 @@ export function App() {
     if (extras) {
       setPageExtras(extras);
       if (extras.priceTry) setSalePrice(extras.priceTry);
+      // Local Price History Tracker (zero server cost!)
+      const hist = await loadPriceHistory();
+      const delta = computePriceDelta(hist, payload.pageUrl, extras.priceTry, extras.currency);
+      setPriceDelta(delta);
+      const updatedHist = recordPriceSnapshot(
+        hist,
+        payload.pageUrl,
+        payload.product.title,
+        extras.priceTry,
+        extras.currency,
+      );
+      await savePriceHistory(updatedHist);
+    } else {
+      setPriceDelta(null);
     }
     setManualTitle(payload.product.title);
     setManualDesc(payload.product.description);
@@ -915,6 +962,79 @@ export function App() {
           (unitCost * (1 - vatPct / (100 + vatPct)) + shippingCost + serviceFeeTry) / denom,
         )
       : 0;
+  const targetDenom = denom - targetMarginPct / 100;
+  const recommendedSalePrice =
+    targetDenom > 0
+      ? Math.ceil(
+          (unitCost * (1 - vatPct / (100 + vatPct)) + shippingCost + serviceFeeTry) / targetDenom,
+        )
+      : null;
+
+  function applyProfitPreset(preset: {
+    commissionPct: number;
+    serviceFeeTry: number;
+    withholdingPct: number;
+    adSpendPct: number;
+    vatPct: number;
+  }) {
+    setCommissionPct(preset.commissionPct);
+    setServiceFeeTry(preset.serviceFeeTry);
+    setWithholdingPct(preset.withholdingPct);
+    setAdSpendPct(preset.adSpendPct);
+    setVatPct(preset.vatPct);
+  }
+
+  function handleToggleLang() {
+    const next = lang === 'tr' ? 'en' : 'tr';
+    setLang(next);
+    if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+      chrome.storage.local.set({ shoplensLang: next });
+    }
+  }
+
+  function handleSaveAgencyName(val: string) {
+    setAgencyName(val);
+    if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+      chrome.storage.local.set({ shoplensAgencyName: val });
+    }
+  }
+
+  function handleUpdateRate(field: 'usd' | 'eur', val: number) {
+    if (!Number.isFinite(val) || val <= 0) return;
+    if (field === 'usd') {
+      setUsdTryRate(val);
+      chrome.storage?.local?.set({ shoplensUsdTryRate: val });
+    } else {
+      setEurTryRate(val);
+      chrome.storage?.local?.set({ shoplensEurTryRate: val });
+    }
+  }
+
+  function handleExportPdfReport() {
+    if (!requirePro('Markalı PDF Müşteri Raporu')) return;
+    if (!extracted || score === null) return;
+    const opened = openBrandedPdfReport({
+      agencyName,
+      extracted,
+      pageExtras,
+      qualityScore: score,
+      checkupScore,
+      checkupItems,
+      findings,
+      seoPkg,
+      etsyTags,
+      amazonKit,
+      imageAudits,
+      marketSummary:
+        marketMin !== null && marketMax !== null && marketAvg !== null
+          ? { min: marketMin, avg: marketAvg, max: marketMax, count: marketPrices.length }
+          : null,
+      currencyLabel: formatCurrencyLabel(pageExtras?.currency),
+    });
+    if (!opened) {
+      setError('Tarayıcı açılır pencereyi engelledi. PDF raporu için açılır pencereye izin verin.');
+    }
+  }
 
   async function handleRunVisionAudit() {
     if (!extracted) return;
@@ -1048,6 +1168,8 @@ export function App() {
         .slice(0, 75)
     : '';
   const encodedQuery = encodeURIComponent(searchQueryText);
+  const etsyTags = extracted ? generateEtsyTags(extracted.product) : [];
+  const amazonKit = extracted ? generateAmazonListingKit(extracted.product) : null;
 
   // Real Product Check-Up Scorecard (100% derived from verified extracted page data — never fabricated)
   const checkupItems: {
@@ -1196,8 +1318,16 @@ export function App() {
             <ScanSearch className="h-4 w-4 text-emerald-300 shrink-0" />
             <span className="font-bold text-sm tracking-tight">ShopLens</span>
             <span className="rounded bg-emerald-400/20 px-1.5 py-0.5 font-mono text-[9px] text-emerald-200">
-              v1.4
+              v1.5
             </span>
+            <button
+              type="button"
+              onClick={handleToggleLang}
+              className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9px] font-bold text-emerald-100 hover:bg-white/20"
+              title="Dil / Language"
+            >
+              {lang === 'tr' ? 'TR' : 'EN'}
+            </button>
             <button
               type="button"
               onClick={() => setTab('settings')}
@@ -1244,11 +1374,11 @@ export function App() {
         <nav className="grid grid-cols-5 gap-1 px-2 py-1.5 bg-[#082E2A]">
           {(
             [
-              { id: 'audit', label: 'Ürün', icon: ScanSearch },
-              { id: 'profit', label: 'Kâr', icon: Calculator },
-              { id: 'reviews', label: 'Yorum', icon: MessageSquareText },
-              { id: 'store', label: 'Mağaza', icon: Store },
-              { id: 'compare', label: 'Kıyas', icon: GitCompare },
+              { id: 'audit', label: lang === 'en' ? 'Product' : 'Ürün', icon: ScanSearch },
+              { id: 'profit', label: lang === 'en' ? 'Profit' : 'Kâr', icon: Calculator },
+              { id: 'reviews', label: lang === 'en' ? 'Reviews' : 'Yorum', icon: MessageSquareText },
+              { id: 'store', label: lang === 'en' ? 'Store' : 'Mağaza', icon: Store },
+              { id: 'compare', label: lang === 'en' ? 'Compare' : 'Kıyas', icon: GitCompare },
             ] as const
           ).map((item) => {
             const Icon = item.icon;
@@ -1282,15 +1412,37 @@ export function App() {
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="text-xs font-bold text-zinc-900">
-                Kâr, Komisyon &amp; İade Zararı Hesaplayıcı
+                {lang === 'en'
+                  ? 'Profit, Commission & Return Calculator'
+                  : 'Kâr, Komisyon & İade Zararı Hesaplayıcı'}
               </h2>
               <button
                 type="button"
                 onClick={handlePullPriceFromPage}
                 className="rounded-lg bg-[#0B3B36] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#082c28]"
               >
-                Fiyatı Sayfadan Çek
+                {lang === 'en' ? 'Pull Price' : 'Fiyatı Sayfadan Çek'}
               </button>
+            </div>
+
+            {/* Ready-made marketplace commission presets */}
+            <div className="flex flex-wrap gap-1">
+              {[
+                { label: 'Trendyol Tekstil %21', commissionPct: 21, serviceFeeTry: 8.99, withholdingPct: 1, adSpendPct: 8, vatPct: 10 },
+                { label: 'TY Elektronik %14', commissionPct: 14, serviceFeeTry: 8.99, withholdingPct: 1, adSpendPct: 6, vatPct: 20 },
+                { label: 'Hepsiburada %19', commissionPct: 19, serviceFeeTry: 7.99, withholdingPct: 1, adSpendPct: 7, vatPct: 20 },
+                { label: 'Amazon %15', commissionPct: 15, serviceFeeTry: 0, withholdingPct: 1, adSpendPct: 10, vatPct: 20 },
+                { label: 'Etsy ~%12.5', commissionPct: 12.5, serviceFeeTry: 0, withholdingPct: 0, adSpendPct: 8, vatPct: 0 },
+              ].map((p) => (
+                <button
+                  key={p.label}
+                  type="button"
+                  onClick={() => applyProfitPreset(p)}
+                  className="rounded-full border border-zinc-200 bg-white px-2 py-0.5 text-[9.5px] font-semibold text-zinc-700 hover:border-[#0B3B36] hover:bg-emerald-50 hover:text-[#0B3B36] transition-colors"
+                >
+                  {p.label}
+                </button>
+              ))}
             </div>
 
             <div className="rounded-xl border border-zinc-200 bg-white p-3.5 grid grid-cols-2 gap-2.5 text-xs">
@@ -1431,6 +1583,70 @@ export function App() {
                 siler!
               </div>
             )}
+
+            {/* Reverse Profit Calculator: Target Margin -> Recommended Sale Price + FX */}
+            <div className="rounded-xl border border-emerald-200 bg-white p-3.5 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-[#0B3B36]">
+                  {lang === 'en' ? 'Reverse Pricing (Target Margin)' : 'Ters Hesap (Hedef Marj → Fiyat)'}
+                </span>
+                <span className="font-mono text-[11px] font-bold text-emerald-800">
+                  %{targetMarginPct}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={5}
+                max={60}
+                step={1}
+                value={targetMarginPct}
+                onChange={(e) => setTargetMarginPct(Number(e.target.value))}
+                className="w-full accent-[#0B3B36]"
+              />
+              {recommendedSalePrice !== null ? (
+                <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[10px] text-emerald-800 font-semibold">
+                      {lang === 'en' ? 'Recommended Sale Price' : 'Önerilen Satış Fiyatı'}
+                    </div>
+                    <div className="font-mono text-base font-extrabold text-[#0B3B36]">
+                      {recommendedSalePrice.toLocaleString('tr-TR')} TL
+                    </div>
+                  </div>
+                  <div className="text-right font-mono text-[10px] text-emerald-900 space-y-0.5">
+                    <div>${(recommendedSalePrice / usdTryRate).toFixed(2)} USD</div>
+                    <div>€{(recommendedSalePrice / eurTryRate).toFixed(2)} EUR</div>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] text-rose-800">
+                  Bu kesinti oranlarıyla %{targetMarginPct} net marja ulaşılamıyor; hedef marjı veya
+                  reklam/komisyon oranını düşürün.
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <label className="space-y-0.5">
+                  <span className="text-[9.5px] font-semibold text-zinc-500">USD / TL Kuru</span>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={usdTryRate}
+                    onChange={(e) => handleUpdateRate('usd', Number(e.target.value))}
+                    className="w-full rounded-lg border border-zinc-200 px-2 py-1 font-mono text-[11px]"
+                  />
+                </label>
+                <label className="space-y-0.5">
+                  <span className="text-[9.5px] font-semibold text-zinc-500">EUR / TL Kuru</span>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={eurTryRate}
+                    onChange={(e) => handleUpdateRate('eur', Number(e.target.value))}
+                    className="w-full rounded-lg border border-zinc-200 px-2 py-1 font-mono text-[11px]"
+                  />
+                </label>
+              </div>
+            </div>
           </div>
         )}
 
@@ -1826,6 +2042,23 @@ export function App() {
                   {licenseNotice.message}
                 </div>
               )}
+            </div>
+
+            {/* WHITE-LABEL AGENCY PDF BRANDING */}
+            <div className="rounded-xl border border-zinc-200 bg-white p-4 space-y-2">
+              <div className="text-xs font-bold text-zinc-900">
+                Ajans / Markalı PDF Rapor Adı (Opsiyonel)
+              </div>
+              <p className="text-[10.5px] text-zinc-500">
+                Rapor → <strong>Markalı PDF Rapor</strong> çıktısında üst başlıkta görünür.
+              </p>
+              <input
+                type="text"
+                value={agencyName}
+                onChange={(e) => handleSaveAgencyName(e.target.value)}
+                placeholder="Örn: Kuzey E-Ticaret Danışmanlık"
+                className="w-full rounded-lg border border-zinc-300 px-3 py-1.5 text-xs"
+              />
             </div>
 
             <form onSubmit={saveSettings} className="space-y-3">
@@ -2407,6 +2640,22 @@ export function App() {
                         {formatCurrencyLabel(pageExtras.currency)}
                       </span>
                     )}
+                    {priceDelta && (
+                      <span
+                        className={`rounded border px-1.5 py-0.5 font-mono font-bold ${
+                          priceDelta.direction === 'UP'
+                            ? 'bg-rose-50 border-rose-200 text-rose-800'
+                            : priceDelta.direction === 'DOWN'
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                              : 'bg-zinc-50 border-zinc-200 text-zinc-600'
+                        }`}
+                        title={`Önceki kayıt: ${priceDelta.previousPrice} (${new Date(priceDelta.previousDate).toLocaleDateString('tr-TR')})`}
+                      >
+                        {priceDelta.direction === 'SAME'
+                          ? 'Fiyat sabit'
+                          : `${priceDelta.diffAmount > 0 ? '+' : ''}${priceDelta.diffAmount} ${formatCurrencyLabel(priceDelta.currency)} (${priceDelta.diffPct > 0 ? '+' : ''}%${priceDelta.diffPct})`}
+                      </span>
+                    )}
                     {pageExtras?.rating !== undefined && (
                       <span className="rounded bg-zinc-100 border border-zinc-200 px-1.5 py-0.5 font-mono font-semibold text-zinc-800">
                         ★ {pageExtras.rating.toFixed(1)}
@@ -2489,12 +2738,29 @@ export function App() {
                         <h3 className="text-sm font-bold text-zinc-900">
                           Piyasa Fiyatları &amp; Rakip Satıcılar — Pro
                         </h3>
-                        <p className="text-[11px] text-zinc-500 leading-relaxed">
-                          En düşük / ortalama / en yüksek fiyat aralığı, diğer mağaza teklifleri
-                          ve tek tıkla pazaryeri fiyat karşılaştırması için ShopLens Pro lisansınızı
-                          aktif edin.
-                        </p>
+                        {(otherSellers.length > 0 || similarProducts.length > 0) ? (
+                          <p className="text-[11px] font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                            Bu sayfada <strong>{otherSellers.length} rakip satıcı</strong> ve{' '}
+                            <strong>{similarProducts.length} benzer ürün fiyatı</strong> bulundu!
+                            Açmak için Pro lisansınızı girin.
+                          </p>
+                        ) : (
+                          <p className="text-[11px] text-zinc-500 leading-relaxed">
+                            En düşük / ortalama / en yüksek fiyat aralığı, diğer mağaza teklifleri
+                            ve tek tıkla pazaryeri fiyat karşılaştırması için ShopLens Pro lisansınızı
+                            aktif edin.
+                          </p>
+                        )}
                       </div>
+                      {(otherSellers.length > 0 || similarProducts.length > 0) && (
+                        <div className="space-y-1.5 select-none pointer-events-none opacity-60 blur-[3px]" aria-hidden="true">
+                          <div className="grid grid-cols-3 gap-1.5 text-[10px] font-mono">
+                            <div className="rounded bg-emerald-100 py-1.5 text-emerald-900 font-bold">••• TL</div>
+                            <div className="rounded bg-zinc-200 py-1.5 text-zinc-900 font-bold">••• TL</div>
+                            <div className="rounded bg-amber-100 py-1.5 text-amber-900 font-bold">••• TL</div>
+                          </div>
+                        </div>
+                      )}
                       <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
@@ -2811,18 +3077,24 @@ export function App() {
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={handleExportCheckupCsv}
-                      className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-[#0B3B36] bg-white py-2 text-[11px] font-bold text-[#0B3B36] hover:bg-emerald-50"
-                    >
-                      {isPro ? <Download className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
-                      <span>
-                        {isPro
-                          ? 'Check-Up Raporunu Excel / CSV İndir'
-                          : 'Excel / CSV İndir (Pro)'}
-                      </span>
-                    </button>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={handleExportCheckupCsv}
+                        className="flex items-center justify-center gap-1 rounded-xl border border-[#0B3B36] bg-white py-2 text-[10.5px] font-bold text-[#0B3B36] hover:bg-emerald-50"
+                      >
+                        {isPro ? <Download className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+                        <span>{isPro ? 'Excel / CSV İndir' : 'Excel (Pro)'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleExportPdfReport}
+                        className="flex items-center justify-center gap-1 rounded-xl bg-[#0B3B36] py-2 text-[10.5px] font-bold text-white hover:bg-[#082c28]"
+                      >
+                        {isPro ? <FileText className="h-3.5 w-3.5 text-emerald-300" /> : <Lock className="h-3.5 w-3.5 text-amber-300" />}
+                        <span>{isPro ? 'Markalı PDF Rapor' : 'PDF Rapor (Pro)'}</span>
+                      </button>
+                    </div>
 
                     <details className="rounded-xl border border-zinc-200 bg-white p-3">
                       <summary className="cursor-pointer text-[11px] font-bold text-zinc-700">
@@ -2987,7 +3259,11 @@ export function App() {
                                       : 'bg-zinc-100 text-zinc-600'
                                 }`}
                               >
-                                {img.width > 0 ? `${img.width}×${img.height}px` : 'Ölçülmedi'}
+                                {img.width > 0
+                                  ? `${img.width}×${img.height}px`
+                                  : img.status === 'HD'
+                                    ? 'HD'
+                                    : 'Ölçülmedi'}
                               </span>
                             </div>
                             <p className="text-[10px] text-zinc-500 mt-0.5">{img.note}</p>
@@ -3067,6 +3343,94 @@ export function App() {
                         ))}
                       </div>
                     </div>
+
+                    {/* Etsy 13 SEO Tags (<= 20 chars each) */}
+                    {etsyTags.length > 0 && (
+                      <div className="rounded-xl border border-amber-200 bg-white p-3.5 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-amber-950">
+                            Etsy 13 Etiket ({etsyTags.length}/13 • ≤20 krk)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => copyWithFeedback(etsyTags.join(', '), 'etsy-tags')}
+                            className="inline-flex items-center gap-1 rounded bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-semibold text-amber-900 hover:bg-amber-100"
+                          >
+                            {copiedKey === 'etsy-tags' ? (
+                              <Check className="h-3 w-3 text-emerald-600" />
+                            ) : (
+                              <Copy className="h-3 w-3" />
+                            )}
+                            <span>{copiedKey === 'etsy-tags' ? 'Kopyalandı' : 'Tümünü Kopyala'}</span>
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {etsyTags.map((tag) => (
+                            <button
+                              key={tag}
+                              type="button"
+                              onClick={() => copyWithFeedback(tag, `et-${tag}`)}
+                              className="rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-medium text-amber-950 hover:bg-amber-100"
+                              title="Tıkla ve kopyala"
+                            >
+                              {copiedKey === `et-${tag}` ? `✓ ${tag}` : tag}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Amazon 5 Bullet Points & Backend Search Terms (<= 249 bytes) */}
+                    {amazonKit && (
+                      <div className="rounded-xl border border-sky-200 bg-white p-3.5 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-sky-950">
+                            Amazon 5 Bullet Point &amp; Backend Terms
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => copyWithFeedback(amazonKit.bullets.join('\n'), 'amz-bullets')}
+                            className="inline-flex items-center gap-1 rounded bg-sky-50 border border-sky-200 px-2 py-0.5 text-[10px] font-semibold text-sky-900 hover:bg-sky-100"
+                          >
+                            {copiedKey === 'amz-bullets' ? (
+                              <Check className="h-3 w-3 text-emerald-600" />
+                            ) : (
+                              <Copy className="h-3 w-3" />
+                            )}
+                            <span>{copiedKey === 'amz-bullets' ? 'Kopyalandı' : '5 Madde'}</span>
+                          </button>
+                        </div>
+                        <ul className="space-y-1.5 text-[10.5px] text-zinc-700 leading-snug">
+                          {amazonKit.bullets.map((b, i) => (
+                            <li
+                              key={i}
+                              className="rounded-lg bg-sky-50/60 border border-sky-100 px-2.5 py-1.5"
+                            >
+                              {b}
+                            </li>
+                          ))}
+                        </ul>
+                        <div className="rounded-lg bg-zinc-50 border border-zinc-200 p-2.5 space-y-1">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-bold text-zinc-700">
+                              Backend Search Terms ({amazonKit.backendBytes}/249 byte)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                copyWithFeedback(amazonKit.backendSearchTerms, 'amz-backend')
+                              }
+                              className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#0B3B36] hover:underline"
+                            >
+                              {copiedKey === 'amz-backend' ? 'Kopyalandı' : 'Kopyala'}
+                            </button>
+                          </div>
+                          <p className="text-[10px] font-mono text-zinc-600 break-words">
+                            {amazonKit.backendSearchTerms || '—'}
+                          </p>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 
