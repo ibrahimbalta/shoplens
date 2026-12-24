@@ -433,7 +433,7 @@ export function openPrintableInsertCard(
 </style>
 </head>
 <body>
-  <button class="noprint" onclick="window.print()">${lang === 'en' ? 'Print / Save PDF' : 'Yazdır / PDF Kaydet'}</button>
+  <button id="shoplens-print-btn" class="noprint">${lang === 'en' ? 'Print / Save PDF' : 'Yazdır / PDF Kaydet'}</button>
   <div class="card">
     <div>
       <div class="brand">${safeStore}</div>
@@ -452,11 +452,21 @@ export function openPrintableInsertCard(
 </body>
 </html>`;
 
-  const win = window.open('', '_blank', 'noopener,noreferrer,width=520,height=680');
+  // Do NOT pass noopener/noreferrer here — Chrome MV3 blocks document.write on detached about:blank windows.
+  const win = window.open('', '_blank', 'width=560,height=740');
   if (!win) return false;
   win.document.open();
   win.document.write(html);
   win.document.close();
+  // Attach print handler via JS (MV3 CSP blocks inline onclick handlers).
+  const printBtn = win.document.getElementById('shoplens-print-btn');
+  if (printBtn) {
+    printBtn.addEventListener('click', () => {
+      win.focus();
+      win.print();
+    });
+  }
+  win.focus();
   return true;
 }
 

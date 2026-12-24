@@ -148,7 +148,7 @@ export function buildBrandedReportHtml(input: BrandedPdfReportInput): string {
 </head>
 <body>
   <div class="toolbar">
-    <button class="btn" onclick="window.print()">PDF Olarak Kaydet / Yazdır</button>
+    <button id="shoplens-print-btn" class="btn">PDF Olarak Kaydet / Yazdır</button>
   </div>
   <header>
     <div>
@@ -201,13 +201,19 @@ export function buildBrandedReportHtml(input: BrandedPdfReportInput): string {
 
 export function openBrandedPdfReport(input: BrandedPdfReportInput): boolean {
   const html = buildBrandedReportHtml(input);
-  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const win = window.open(url, '_blank', 'noopener,noreferrer');
-  if (!win) {
-    URL.revokeObjectURL(url);
-    return false;
+  // Write directly without noopener/noreferrer so MV3 CSP never breaks the print button.
+  const win = window.open('', '_blank', 'width=960,height=820');
+  if (!win) return false;
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+  const printBtn = win.document.getElementById('shoplens-print-btn');
+  if (printBtn) {
+    printBtn.addEventListener('click', () => {
+      win.focus();
+      win.print();
+    });
   }
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  win.focus();
   return true;
 }

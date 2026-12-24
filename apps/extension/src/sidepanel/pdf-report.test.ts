@@ -43,5 +43,7 @@ describe('branded PDF report HTML builder', () => {
     expect(html).toContain('ceramic mug');
     expect(html).toContain('stoneware coffee cup');
     expect(html).toContain('92/100');
+    expect(html).toContain('id="shoplens-print-btn"');
+    expect(html).not.toContain('onclick=');
   });
 });
