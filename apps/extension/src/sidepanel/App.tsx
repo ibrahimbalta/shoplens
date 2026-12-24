@@ -380,36 +380,59 @@ export function App() {
     }
   }
 
+  function persistAiSettings(
+    overrides: Partial<{
+      apiUrl: string;
+      apiKey: string;
+      aiMode: AiMode;
+      byokProvider: ByokProvider;
+      byokApiKey: string;
+      byokModel: string;
+    }> = {},
+    showNotice = false,
+  ) {
+    if (typeof chrome === 'undefined' || !chrome.storage?.local) return;
+    const next = {
+      apiUrl: (overrides.apiUrl ?? apiUrl).trim(),
+      apiKey: (overrides.apiKey ?? apiKey).trim(),
+      aiMode: overrides.aiMode ?? aiMode,
+      byokProvider: overrides.byokProvider ?? byokProvider,
+      byokApiKey: sanitizeApiKey(overrides.byokApiKey ?? byokApiKey),
+      byokModel: overrides.byokModel ?? byokModel,
+    };
+    chrome.storage.local.set(next, () => {
+      if (showNotice) {
+        setSavedNotice(true);
+        setTimeout(() => setSavedNotice(false), 2000);
+      }
+    });
+  }
+
   function saveSettings(e: React.FormEvent) {
     e.preventDefault();
-    if (typeof chrome !== 'undefined' && chrome.storage?.local) {
-      chrome.storage.local.set(
-        {
-          apiUrl: apiUrl.trim(),
-          apiKey: apiKey.trim(),
-          aiMode,
-          byokProvider,
-          byokApiKey: sanitizeApiKey(byokApiKey),
-          byokModel,
-        },
-        () => {
-          setSavedNotice(true);
-          setTimeout(() => setSavedNotice(false), 2000);
-        },
-      );
-    }
+    persistAiSettings({}, true);
   }
 
   async function handleTestByok() {
     setTestingByok(true);
     setByokTestResult(null);
+    const cleanedKey = sanitizeApiKey(byokApiKey);
+    if (cleanedKey !== byokApiKey) setByokApiKey(cleanedKey);
     try {
       const res = await testByokConnection({
         provider: byokProvider,
-        apiKey: byokApiKey,
+        apiKey: cleanedKey,
         model: byokModel,
       });
-      setByokTestResult(res);
+      if (res.ok) {
+        persistAiSettings({ aiMode: 'byok', byokApiKey: cleanedKey }, true);
+        setByokTestResult({
+          ok: true,
+          message: `${res.message} (Otomatik kaydedildi ✓)`,
+        });
+      } else {
+        setByokTestResult(res);
+      }
     } finally {
       setTestingByok(false);
     }
@@ -1830,6 +1853,7 @@ export function App() {
                     onClick={() => {
                       setAiMode(m.id);
                       setByokTestResult(null);
+                      persistAiSettings({ aiMode: m.id });
                     }}
                     className={`rounded-md py-1.5 transition-colors ${
                       aiMode === m.id
@@ -1872,9 +1896,11 @@ export function App() {
                           key={prov}
                           type="button"
                           onClick={() => {
+                            const nextModel = getDefaultModel(prov);
                             setByokProvider(prov);
-                            setByokModel(getDefaultModel(prov));
+                            setByokModel(nextModel);
                             setByokTestResult(null);
+                            persistAiSettings({ byokProvider: prov, byokModel: nextModel });
                           }}
                           className={`rounded-lg border py-2 text-[11px] font-bold transition-colors ${
                             byokProvider === prov
@@ -1893,8 +1919,10 @@ export function App() {
                     <select
                       value={byokModel}
                       onChange={(e) => {
-                        setByokModel(e.target.value);
+                        const nextModel = e.target.value;
+                        setByokModel(nextModel);
                         setByokTestResult(null);
+                        persistAiSettings({ byokModel: nextModel });
                       }}
                       className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs"
                     >
@@ -1915,8 +1943,10 @@ export function App() {
                         type={showByokKey ? 'text' : 'password'}
                         value={byokApiKey}
                         onChange={(e) => {
-                          setByokApiKey(e.target.value);
+                          const val = e.target.value;
+                          setByokApiKey(val);
                           setByokTestResult(null);
+                          persistAiSettings({ byokApiKey: val });
                         }}
                         placeholder={byokProvider === 'gemini' ? 'AIza...' : 'sk-...'}
                         className="w-full rounded-lg border border-zinc-300 pl-3 pr-9 py-1.5 text-xs font-mono"
