@@ -44,6 +44,14 @@ const STOP_WORDS = new Set([
   'adet',
   'seti',
   'set',
+  'the',
+  'and',
+  'for',
+  'with',
+  'from',
+  'your',
+  'this',
+  'that',
 ]);
 
 function extractKeywords(product: ProductInput, sector: ProductSector): string[] {
@@ -207,40 +215,50 @@ export function generateSeoSalesPackage(product: ProductInput): SeoSalesPackage 
   const specLines = formatSpecPairs(product);
   const sectorCopy = SECTOR_BENEFIT_HOOKS[sector];
 
+  const isEtsy = product.marketplace === 'ETSY';
   const hasNumericInTitle =
-    /\b\d+([.,]\d+)?\s?(cm|mm|m|mt|metre|kg|gr|g|ml|lt|l|w|watt|mah|gb|adet|li|lı|lu|lü|set|parça|atm|sayfa|hız|mod)\b/i.test(
+    /\b\d+([.,]\d+)?\s?(cm|mm|m|mt|metre|kg|gr|g|ml|lt|l|w|watt|mah|gb|adet|li|lı|lu|lü|set|parça|atm|sayfa|hız|mod|oz|fl\s?oz|inch|inches|in|lb|lbs|ft|pc|pcs|pack|ct|count|hr|hrs|hour|hours)\b/i.test(
       product.title,
-    );
-  const titleLenOk = product.title.trim().length >= 35 && product.title.trim().length <= 110;
+    ) ||
+    (isEtsy && /\b(handmade|handcrafted|custom|personalized|personalised|set\s+of|natural|soy|wooden|ceramic|vintage)\b/i.test(product.title));
+  const titleLenMin = isEtsy ? 25 : 35;
+  const titleLenMax = isEtsy ? 140 : 110;
+  const titleLenOk = product.title.trim().length >= titleLenMin && product.title.trim().length <= titleLenMax;
   const descLenOk = product.description.trim().length >= 160;
-  const hasBrandInTitle = Boolean(
-    product.brand && product.title.toLowerCase().includes(product.brand.toLowerCase()),
-  );
+  const hasBrandInTitle =
+    isEtsy ||
+    Boolean(product.brand && product.title.toLowerCase().includes(product.brand.toLowerCase()));
   const hasBulletsOrStructure =
     /[•\-\n]/.test(product.description) && product.description.trim().length >= 100;
   const hasMultiImages = product.images.length >= 3;
 
   const checks: SeoCheckItem[] = [
     {
-      label: 'İdeal SEO Başlık Uzunluğu (35–110 karakter)',
+      label: `İdeal SEO Başlık Uzunluğu (${titleLenMin}–${titleLenMax} karakter)`,
       passed: titleLenOk,
       tip: titleLenOk
         ? `Başlık uzunluğu (${product.title.length} karakter) arama sonuçları için ideal aralıkta.`
-        : `Mevcut başlık ${product.title.length} karakter. 50–95 karakter arası başlıklar daha yüksek tıklama (CTR) alır.`,
+        : isEtsy
+          ? `Mevcut başlık ${product.title.length} karakter. Etsy aramasında 60–130 karakter arası anahtar kelime zengini başlıklar öne çıkar.`
+          : `Mevcut başlık ${product.title.length} karakter. 50–95 karakter arası başlıklar daha yüksek tıklama (CTR) alır.`,
     },
     {
-      label: 'Başlıkta Sayısal Ayırt Edici (Ölçü / Kapasite / Adet)',
+      label: isEtsy
+        ? 'Başlıkta Ayırt Edici Kelime / Ölçü (El Yapımı, Boyut, Set)'
+        : 'Başlıkta Sayısal Ayırt Edici (Ölçü / Kapasite / Adet)',
       passed: hasNumericInTitle,
       tip: hasNumericInTitle
-        ? 'Başlıkta net ölçü/kapasite/adet bilgisi yer alıyor.'
-        : 'Başlığa net ölçü, kapasite (ml/L/cm) veya paket adedi eklemek hem aramada öne çıkarır hem yanlış siparişi azaltır.',
+        ? 'Başlıkta net ölçü/kapasite veya ayırt edici ürün özelliği yer alıyor.'
+        : 'Başlığa net ölçü, kapasite (ml/oz/cm), paket adedi veya ayırt edici malzeme eklemek hem aramada öne çıkarır hem yanlış siparişi azaltır.',
     },
     {
-      label: 'Başlıkta Marka Görünürlüğü',
+      label: isEtsy ? 'Mağaza / Marka Stratejisi (Etsy Uyumlu)' : 'Başlıkta Marka Görünürlüğü',
       passed: hasBrandInTitle,
-      tip: hasBrandInTitle
-        ? 'Marka adı başlıkta doğru konumlandırılmış.'
-        : 'Marka adını başlığın başına eklemek marka aramalarında ve güven algısında artış sağlar.',
+      tip: isEtsy
+        ? 'Etsy’de mağaza adı otomatik görünür; başlıkta arama kelimelerine yer ayırmak doğru SEO stratejisidir.'
+        : hasBrandInTitle
+          ? 'Marka adı başlıkta doğru konumlandırılmış.'
+          : 'Marka adını başlığın başına eklemek marka aramalarında ve güven algısında artış sağlar.',
     },
     {
       label: 'Satış Dönüştüren Açıklama Derinliği (160+ karakter)',

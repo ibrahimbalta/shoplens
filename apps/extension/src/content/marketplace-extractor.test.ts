@@ -544,4 +544,40 @@ describe('Multi-Marketplace DOM Extractor', () => {
 
     expect(cards.some((c) => c.title === 'Minimalist Espresso Cup' && c.priceTry === 29)).toBe(true);
   });
+
+  it('marks upgraded Etsy il_1588xN / Amazon _SL1500_ URLs as HD even when DOM thumbnails are small, and picks longest Etsy description with parsed specs', () => {
+    const doc = makeDoc(`
+      <html>
+        <head>
+          <script type="application/ld+json">
+            {
+              "@type": "Product",
+              "name": "FLOWERS Handcrafted Candle",
+              "description": "Hand-poured botanical soy wax candle crafted with dried flowers.\\nMaterials: Natural soy wax, cotton wick\\nBurn time: 40 hours\\nWeight: 220 g\\nScent: Lavender & Vanilla"
+            }
+          </script>
+        </head>
+        <body>
+          <h1 data-buy-box-listing-title="true">FLOWERS Handcrafted Candle</h1>
+          <div class="wt-content-toggle__body"><p>Short 64 char teaser text shown before expanding full description.</p></div>
+          <div data-component="listing-page-image-carousel">
+            <img src="https://i.etsystatic.com/555/r/il/aaa/il_570xN.1111_xxxx.jpg" width="570" height="570" />
+            <img src="https://i.etsystatic.com/555/r/il/bbb/il_794xN.2222_yyyy.jpg" width="340" height="270" />
+          </div>
+        </body>
+      </html>
+    `);
+
+    const url = 'https://www.etsy.com/listing/987654321/flowers-handcrafted-candle';
+    const prod = extractProductFromDocument(doc, url);
+    const extras = extractPageExtrasFromDocument(doc, url);
+
+    expect(prod.product.description.length).toBeGreaterThan(100);
+    expect(prod.product.attributes['Materials']).toContain('Natural soy wax');
+    expect(prod.product.attributes['Burn time']).toBe('40 hours');
+    expect(prod.product.dimensions['Weight']).toBe('220 g');
+    expect(extras.imageAudits).toHaveLength(2);
+    expect(extras.imageAudits.every((i) => i.status === 'HD')).toBe(true);
+    expect(extras.imageAudits.some((i) => i.status === 'LOW_RES')).toBe(false);
+  });
 });

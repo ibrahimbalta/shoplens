@@ -51,7 +51,7 @@ export interface PageExtrasPayload {
 }
 
 const DIMENSION_KEY_REGEX =
-  /(en|boy|yükseklik|derinlik|genişlik|ağırlık|hacim|kapasite|uzunluk|çap|ebat|ölçü|cm|mm|kg|gr|ml|lt)/i;
+  /(en|boy|yükseklik|derinlik|genişlik|ağırlık|hacim|kapasite|uzunluk|çap|ebat|ölçü|width|height|depth|length|weight|volume|capacity|diameter|size|dimension|\bcm\b|\bmm\b|\bkg\b|\bgr\b|\bg\b|\bml\b|\blt\b|\boz\b|\blb\b|\blbs\b|\binch(?:es)?\b|\bft\b)/i;
 
 const AMAZON_HOST_REGEX =
   /(^|\.)amazon\.(com\.tr|com|de|co\.uk|fr|it|es|ca|nl|se|pl|com\.au|co\.jp|ae|sa|com\.be)$/i;
@@ -530,7 +530,7 @@ export function detectStorePlatformLabel(doc: Document, pageUrl: string): string
 function stripHtmlToText(raw: string): string {
   if (!raw) return '';
   if (!/<[a-z][\s\S]*>/i.test(raw) && !/&[a-z#0-9]+;/i.test(raw)) {
-    return raw.replace(/\s+/g, ' ').trim();
+    return raw.replace(/\r\n?/g, '\n').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
   }
   try {
     const tmp = document.createElement('div');
@@ -621,10 +621,14 @@ function isUsefulAttributePair(key: string, value: string): boolean {
   return true;
 }
 
+const ENGLISH_SPEC_KEY_REGEX =
+  /^(materials?|dimensions?|size|weight|capacity|volume|length|width|height|depth|diameter|color|colour|scent|fragrance|burn\s*time|brand|style|origin|made\s*in|made\s*by|care|instructions|packaging|quantity|pack|included|materyal|malzeme|boyut|ölçü|ağırlık|hacim|renk|koku|yanma\s*süresi|marka|menşei|kullanım|paket\s*içeriği)$/i;
+
 function extractAttributes(
   doc: Document,
   rowSelectors: string[],
   jsonLd: Record<string, unknown> | null,
+  fallbackText?: string,
 ): {
   attributes: Record<string, string>;
   dimensions: Record<string, string>;
@@ -702,6 +706,21 @@ function extractAttributes(
       if (typeof p.name === 'string' && (typeof p.value === 'string' || typeof p.value === 'number')) {
         addPair(p.name, String(p.value));
       }
+    }
+  }
+
+  // 4. Fallback: parse explicit spec "Key: Value" lines from description text (great for Etsy & custom stores)
+  if (Object.keys(attributes).length < 2 && fallbackText) {
+    for (const rawLine of fallbackText.split(/[\n•|]+/)) {
+      const line = rawLine.replace(/^[*\-–—\s]+/, '').trim();
+      const match = line.match(/^([A-Za-zÇĞİÖŞÜçğıöşü ]{2,28}):\s*(.{1,120})$/);
+      if (!match) continue;
+      const key = match[1]!.trim();
+      const value = match[2]!.trim();
+      if (ENGLISH_SPEC_KEY_REGEX.test(key) || DIMENSION_KEY_REGEX.test(key)) {
+        addPair(key, value);
+      }
+      if (Object.keys(attributes).length >= 12) break;
     }
   }
 
@@ -1093,7 +1112,7 @@ function extractSemanticDescriptionFallback(doc: Document): string {
 
   for (const h of headings) {
     const label = h.textContent?.replace(/\s+/g, ' ').trim() ?? '';
-    if (!/(ürün\s*bilgi|ürün\s*açıklama|ürün\s*özellik|teknik\s*özellik|açıklama|detaylar|description)/i.test(label)) {
+    if (!/(ürün\s*bilgi|ürün\s*açıklama|ürün\s*özellik|teknik\s*özellik|açıklama|detaylar|description|item\s*details|highlights|product\s*details|about\s*this\s*item)/i.test(label)) {
       continue;
     }
     const container = h.nextElementSibling || h.parentElement;
@@ -1277,23 +1296,28 @@ export function extractProductFromDocument(
   }
 
   let description = readFirstValue(doc, profile.description);
-  if (description.length < 40 && typeof jsonLd?.description === 'string') {
+  const needsLongerDesc =
+    description.length < 180 || marketplace === 'ETSY' || marketplace === 'AMAZON_TR';
+  if (needsLongerDesc && typeof jsonLd?.description === 'string') {
     const ldDesc = stripHtmlToText(jsonLd.description);
     if (ldDesc.length > description.length) {
       description = ldDesc;
     }
   }
-  if (description.length < 40) {
+  if (needsLongerDesc) {
     const semanticDesc = extractSemanticDescriptionFallback(doc);
     if (semanticDesc.length > description.length) {
       description = semanticDesc;
     }
   }
-  if (!description) {
+  if (description.length < 80) {
     const ogDesc =
       doc.querySelector('meta[property="og:description"]')?.getAttribute('content')?.trim() ||
       doc.querySelector('meta[name="description"]')?.getAttribute('content')?.trim();
-    if (ogDesc) description = stripHtmlToText(ogDesc);
+    if (ogDesc) {
+      const cleanOg = stripHtmlToText(ogDesc);
+      if (cleanOg.length > description.length) description = cleanOg;
+    }
   }
   if (!description) {
     warnings.push('Ürün açıklaması sayfadan okunamadı veya boş.');
@@ -1342,6 +1366,7 @@ export function extractProductFromDocument(
     doc,
     profile.attributeRows,
     jsonLd,
+    description,
   );
   const variants = extractVariants(doc);
   const images = extractImages(doc, pageUrl, profile.images, jsonLd);
@@ -1945,19 +1970,30 @@ export function extractPageExtrasFromDocument(
     jsonLd,
     12,
   );
+  const inferHdFromUrl = (url: string): boolean => {
+    if (/etsystatic\.com\/.*\/il_(?:fullxfull|1588xN|1140xN)\./i.test(url)) return true;
+    if (/(?:media-amazon\.com|ssl-images-amazon\.com|images-amazon\.com)\/.*\._SL(?:1000|1200|1500|2000)_/i.test(url)) {
+      return true;
+    }
+    return false;
+  };
+
   const imageAudits: ImageResolutionAudit[] = unifiedUrls.map((url) => {
     const dims = domDimsByKey.get(canonicalImageKey(url)) ?? { w: 0, h: 0 };
     const { w, h } = dims;
+    const urlIsHd = inferHdFromUrl(url);
     let status: ImageResolutionAudit['status'] = 'UNKNOWN';
     let note = 'Boyut henüz yüklenmedi (görseli büyütünce netleşir)';
-    if (w > 0 && h > 0) {
-      if (w >= 800 || h >= 800) {
-        status = 'HD';
-        note = 'Yüksek çözünürlük — mobil ve yakınlaştırma için ideal';
-      } else {
-        status = 'LOW_RES';
-        note = 'Düşük çözünürlük (< 800px) — mobilde bulanık görünebilir';
-      }
+    if (w >= 800 || h >= 800) {
+      status = 'HD';
+      note = 'Yüksek çözünürlük — mobil ve yakınlaştırma için ideal';
+    } else if (urlIsHd) {
+      status = 'HD';
+      note = 'HD kaynak URL doğrulandı (sayfada küçük önizleme gösteriliyor)';
+      return { url, width: 0, height: 0, status, note };
+    } else if (w > 0 && h > 0) {
+      status = 'LOW_RES';
+      note = 'Düşük çözünürlük (< 800px) — mobilde bulanık görünebilir';
     }
     return { url, width: w, height: h, status, note };
   });
