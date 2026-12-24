@@ -806,7 +806,9 @@ export function App() {
 
       setStoreCards(evaluated);
       if (evaluated.length === 0) {
-        setError('Bu sayfada mağaza ürün kartı bulunamadı.');
+        setError(
+          'Bu sayfada mağaza ürün kartı bulunamadı. Görsel vitrin (banner) sekmesindeyseniz mağazadaki "Tüm Ürünler" sekmesine tıklayıp tekrar tarayın.',
+        );
       }
     } finally {
       setStoreScanning(false);

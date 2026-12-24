@@ -580,4 +580,37 @@ describe('Multi-Marketplace DOM Extractor', () => {
     expect(extras.imageAudits.every((i) => i.status === 'HD')).toBe(true);
     expect(extras.imageAudits.some((i) => i.status === 'LOW_RES')).toBe(false);
   });
+
+  it('extracts Hepsiburada /magaza/ storefront cards via product-link fallback when CSS classes change', () => {
+    const doc = makeDoc(`
+      <html><body>
+        <main>
+          <div class="hashed-grid-xyz">
+            <div class="hashed-tile-abc">
+              <a href="/steep-motor-temizleyici-500ml-p-HBCV000999" title="STEEP Motor Temizleyici 500 ml">
+                <img src="https://productimages.hepsiburada.net/steep1.jpg" alt="STEEP Motor Temizleyici 500 ml" />
+              </a>
+              <span class="hashed-price">349,90 TL</span>
+            </div>
+            <div class="hashed-tile-def">
+              <a href="/steep-jant-temizleyici-set-p-HBCV000888">
+                <img src="https://productimages.hepsiburada.net/steep2.jpg" alt="STEEP Jant Temizleyici Set 750 ml" />
+              </a>
+              <span class="hashed-price">499,00 TL</span>
+            </div>
+          </div>
+        </main>
+      </body></html>
+    `);
+
+    const cards = extractStoreListingCardsFromDocument(
+      doc,
+      'https://www.hepsiburada.com/magaza/parcasepette-shop',
+    );
+    expect(cards).toHaveLength(2);
+    expect(cards[0]?.title).toBe('STEEP Motor Temizleyici 500 ml');
+    expect(cards[0]?.priceTry).toBeCloseTo(349.9);
+    expect(cards[1]?.title).toBe('STEEP Jant Temizleyici Set 750 ml');
+    expect(cards[1]?.priceTry).toBe(499);
+  });
 });

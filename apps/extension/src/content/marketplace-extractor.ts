@@ -226,9 +226,24 @@ const PROFILES: Record<MarketplaceType, MarketplaceSelectorProfile> = {
       'picture img[src*="hepsiburada"]',
       'img.product-image',
     ],
-    storeCards: ['li[class*="productListContent"]', '[data-test-id="product-card-item"]'],
-    cardTitle: ['[data-test-id="product-card-name"]', 'h3'],
-    cardBrand: ['[data-test-id="product-card-brand"]'],
+    storeCards: [
+      'li[class*="productListContent"]',
+      '[data-test-id="product-card-item"]',
+      '[data-test-id="product-card"]',
+      '[data-test-id*="product-card"]',
+      '[class*="productCard" i]',
+      '[class*="product-card" i]',
+      'article[class*="product" i]',
+      '.moria-ProductCard',
+    ],
+    cardTitle: [
+      '[data-test-id="product-card-name"]',
+      '[data-test-id="title"]',
+      'h3',
+      'h2',
+      'a[title]',
+    ],
+    cardBrand: ['[data-test-id="product-card-brand"]', '[class*="brand" i]'],
   },
   N11: {
     title: ['input[name="title"]', 'h1.proName', '.proNameHolder h1', 'h1'],
@@ -1151,19 +1166,30 @@ export function extractStoreListingCardsFromDocument(
   }
 
   const results: StoreCardSummary[] = [];
+  const seenUrls = new Set<string>();
+
   for (const card of cards.slice(0, 60)) {
     let title = '';
     let titleEl: Element | null = null;
     for (const tSel of profile.cardTitle) {
       const el = card.querySelector(tSel);
-      const txt = el?.textContent?.replace(/\s+/g, ' ').trim();
-      if (txt) {
+      const txt = (el?.getAttribute('title') || el?.textContent || '').replace(/\s+/g, ' ').trim();
+      if (txt && txt.length >= 4) {
         title = txt;
         titleEl = el;
         break;
       }
     }
-    if (!title) continue;
+    if (!title) {
+      const anchor = card.matches('a') ? card : card.querySelector('a');
+      const fallbackTitle =
+        anchor?.getAttribute('title') ||
+        anchor?.getAttribute('aria-label') ||
+        card.querySelector('img')?.getAttribute('alt') ||
+        '';
+      title = fallbackTitle.replace(/\s+/g, ' ').trim();
+    }
+    if (!title || title.length < 4) continue;
 
     let brand: string | undefined;
     for (const bSel of profile.cardBrand) {
@@ -1247,21 +1273,82 @@ export function extractStoreListingCardsFromDocument(
       card.querySelector('img')?.getAttribute('data-src') ||
       undefined;
 
+    const resolvedUrl = href
+      ? href.startsWith('http')
+        ? href
+        : origin
+          ? `${origin}${href.startsWith('/') ? '' : '/'}${href}`
+          : undefined
+      : undefined;
+
+    if (resolvedUrl) {
+      const dedupeKey = resolvedUrl.split('?')[0]!.toLowerCase();
+      if (seenUrls.has(dedupeKey)) continue;
+      seenUrls.add(dedupeKey);
+    }
+
     results.push({
       title,
       brand,
       priceTry,
       rating,
       marketplace,
-      productUrl: href
-        ? href.startsWith('http')
-          ? href
-          : origin
-            ? `${origin}${href.startsWith('/') ? '' : '/'}${href}`
-            : undefined
-        : undefined,
+      productUrl: resolvedUrl,
       imageUrl: imgSrc && /^https?:\/\//i.test(imgSrc) ? imgSrc : undefined,
     });
+  }
+
+  // Fallback: when storefront uses custom/hashed CSS classes (e.g. Hepsiburada /magaza/ new layouts),
+  // scan direct product links outside header/nav/footer.
+  if (results.length === 0) {
+    const linkSelectorByMarketplace: Record<MarketplaceType, string> = {
+      HEPSIBURADA: 'a[href*="-p-HB"], a[href*="-pm-HB"]',
+      TRENDYOL: 'a[href*="-p-"]',
+      N11: 'a[href*="/urun/"]',
+      AMAZON_TR: 'a[href*="/dp/"], a[href*="/gp/product/"]',
+      ETSY: 'a[href*="/listing/"]',
+      CUSTOM: 'a[href*="/urun/"], a[href*="/product/"], a[href*="/products/"]',
+    };
+    const fallbackSel = linkSelectorByMarketplace[marketplace];
+    for (const anchor of Array.from(doc.querySelectorAll(fallbackSel))) {
+      if (results.length >= 60) break;
+      try {
+        if (anchor.closest('header, nav, footer')) continue;
+      } catch {
+        // Ignore
+      }
+      const rawHref = anchor.getAttribute('href') || '';
+      const resolvedUrl = resolveAbsoluteUrl(rawHref, pageUrl);
+      if (!resolvedUrl) continue;
+      const dedupeKey = resolvedUrl.split('?')[0]!.toLowerCase();
+      if (seenUrls.has(dedupeKey)) continue;
+
+      const cardRoot = anchor.closest('li, article, [data-asin], [data-listing-id], div') || anchor;
+      const rawTitle = (
+        anchor.getAttribute('title') ||
+        anchor.getAttribute('aria-label') ||
+        cardRoot.querySelector('h2, h3, [data-test-id*="name"], [class*="title" i], [class*="name" i]')?.textContent ||
+        anchor.querySelector('img')?.getAttribute('alt') ||
+        anchor.textContent ||
+        ''
+      )
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!rawTitle || rawTitle.length < 4 || rawTitle.length > 220) continue;
+
+      const price = readCleanPriceFromContainer(cardRoot) ?? undefined;
+      const img = anchor.querySelector('img') || cardRoot.querySelector('img');
+      const imgSrc = img ? readBestImageUrl(img, pageUrl) : '';
+
+      seenUrls.add(dedupeKey);
+      results.push({
+        title: rawTitle,
+        priceTry: price,
+        marketplace,
+        productUrl: resolvedUrl,
+        imageUrl: imgSrc && /^https?:\/\//i.test(imgSrc) ? imgSrc : undefined,
+      });
+    }
   }
 
   return results;
