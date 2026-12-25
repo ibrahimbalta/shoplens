@@ -17,6 +17,7 @@ import {
   MessageSquareText,
   Package,
   ScanSearch,
+  ShieldAlert,
   Sparkles,
   Store,
   Zap,
@@ -148,8 +149,15 @@ export function HomeClient() {
       icon: ListChecks,
       title: isEn ? '20-URL Batch Audit (Team)' : '20 Link Toplu Denetim (Ekip)',
       desc: isEn
-        ? 'Sequential background audits for agencies — progress bar, Stop control & single CSV report.'
-        : 'Ajanslar için 20 ürün linkini arka planda sırayla tarayıp tek Excel/CSV raporunda toplar.',
+        ? 'Sequential background audits for agencies — progress bar, Stop control, Etsy Safe Mode & CSV export.'
+        : 'Ajanslar için 20 ürün linkini arka planda (Etsy Güvenli Mod ile) sırayla tarayıp tek CSV raporunda toplar.',
+    },
+    {
+      icon: ShieldAlert,
+      title: isEn ? 'Etsy IP & Trademark Pre-Check' : 'Etsy Telif (IP) & Güvenli Mod',
+      desc: isEn
+        ? 'Read-only pre-check flags risky trademarks & “inspired by / dupe” terms, mobile 40-char hook, and 160-char snippet.'
+        : 'Riskli marka adlarını ve “inspired by / dupe” ifadelerini önceden uyarır; ilk 40/160 krk Etsy SEO önizlemesi sunar.',
     },
   ];
 
@@ -484,11 +492,11 @@ export function HomeClient() {
               </h2>
             </div>
             <span className="rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 font-mono text-[11px] font-bold text-emerald-900">
-              {isEn ? 'TR + EN • 68/68 Verified' : 'TR + EN • 68/68 Doğrulandı'}
+              {isEn ? 'TR + EN • 72/72 Verified' : 'TR + EN • 72/72 Doğrulandı'}
             </span>
           </div>
 
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-4">
             {v16Highlights.map((item) => {
               const Icon = item.icon;
               return (

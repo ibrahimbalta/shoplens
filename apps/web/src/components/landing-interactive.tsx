@@ -761,6 +761,7 @@ function getPricingPlans(lang: WebLang) {
       features: isEn
         ? [
             'Unlimited Product Check-Up, SEO Score Simulator & Market Prices',
+            'Etsy IP/trademark pre-check, 13 tags, mobile 40/160-char snippet',
             'Printable A6 anti-return package insert card generator',
             'Desi & shipping estimator + reverse pricing (USD/EUR FX)',
             'Competitor Price Watchlist with automatic % change tracking',
@@ -769,6 +770,7 @@ function getPricingPlans(lang: WebLang) {
           ]
         : [
             'Sınırsız Ürün Check-Up, SEO Skor Simülatörü & Piyasa Fiyatları',
+            'Etsy Telif (IP) ön kontrolü, 13 etiket & ilk 40/160 krk önizleme',
             'Kutu içi A6 iade önleyici bakım kartı üretici (Yazdır / PDF)',
             'Desi & Kargo maliyeti hesabı + ters kâr (USD/EUR kur)',
             'Rakip Fiyat Takip Listesi (Watchlist) & fiyat değişim uyarısı',
@@ -1048,7 +1050,7 @@ const FAQS_TR = [
   },
   {
     q: 'ShopLens Trendyol, Etsy veya e-ticaret sitemdeki ürünleri benden habersiz değiştirir mi?',
-    a: 'Asla. Eklenti tamamen salt-okunur (read-only) çalışır. Tespit ettiği çelişkileri, SEO başlık önerilerini, A6 bakım kartını ve hazır SSS paragraflarını yalnızca Chrome yan panelinde gösterir; kopyalama ve yapıştırma kontrolü tamamen sizdedir.',
+    a: 'Asla. Eklenti tamamen salt-okunur (read-only) çalışır; Etsy hesabınıza/API’nize bağlanmaz, otomatik işlem yapmaz. Tespit ettiği çelişkileri, telif/marka (IP) ön uyarılarını, SEO başlık önerilerini, A6 bakım kartını ve hazır SSS paragraflarını yalnızca Chrome yan panelinde gösterir. Toplu denetimde Etsy Güvenli Mod varsayılan olarak aktiftir.',
   },
   {
     q: 'Hangi pazaryerleri ve özel e-ticaret altyapılarında çalışır?',
@@ -1075,7 +1077,7 @@ const FAQS_EN = [
   },
   {
     q: 'Will ShopLens edit my Trendyol, Etsy, Amazon, or store listings automatically?',
-    a: 'Never. ShopLens is 100% read-only. Every suggested fix, SEO title, FAQ block, and A6 care card is shown inside the side panel — you stay in complete control of what you copy and publish.',
+    a: 'Never. ShopLens is 100% read-only and never accesses your Etsy account, cookies, or API. Every IP/trademark pre-check warning, SEO title, FAQ block, and A6 care card is shown inside the side panel — and Batch URL Audit includes Etsy Safe Mode by default.',
   },
   {
     q: 'Which marketplaces and custom store platforms are supported?',
