@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "ShopLens — E-Ticaret Kalite, SEO & Kâr Asistanı",
   "short_name": "ShopLens",
-  "version": "1.6.0",
-  "description": "Trendyol, Hepsiburada, N11, Amazon, Etsy ve Shopify'da ürün Check-Up, SEO, Vision AI, piyasa fiyatı ve net kâr analizi.",
+  "version": "1.6.1",
+  "description": "E-ticaret ürün sayfalarında salt-okunur Check-Up, SEO skor analizi, görsel denetimi, desi ve net kâr hesaplama asistanı.",
   "icons": {
     "16": "icons/icon-16.png",
     "48": "icons/icon-48.png",
