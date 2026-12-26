@@ -208,7 +208,7 @@ export function HomeClient() {
                 ShopLens
               </span>
               <span className="hidden sm:inline-flex rounded bg-emerald-100 px-1.5 py-0.5 font-mono text-[9px] font-bold text-emerald-900">
-                v1.7
+                v1.8
               </span>
             </div>
           </a>
@@ -488,7 +488,7 @@ export function HomeClient() {
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
             <div>
               <p className="font-mono text-xs uppercase tracking-widest text-emerald-800 font-semibold">
-                {isEn ? 'NEW IN v1.7' : 'v1.6 & v1.7 ÖZELLİKLERİ'}
+                {isEn ? 'NEW IN v1.8' : 'v1.6 – v1.8 ÖZELLİKLERİ'}
               </p>
               <h2 className="mt-1 text-2xl sm:text-3xl font-extrabold tracking-tight text-[#111318]">
                 {isEn
@@ -497,7 +497,7 @@ export function HomeClient() {
               </h2>
             </div>
             <span className="rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 font-mono text-[11px] font-bold text-emerald-900">
-              {isEn ? 'Live on Chrome Web Store • 76/76 Verified' : "Chrome Web Store'da Yayında • 76/76 Doğrulandı"}
+              {isEn ? 'Live on Chrome Web Store • 82/82 Verified' : "Chrome Web Store'da Yayında • 82/82 Doğrulandı"}
             </span>
           </div>
 

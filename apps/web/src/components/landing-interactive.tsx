@@ -91,7 +91,7 @@ export function ShopLensSidePanelPreview({ lang = 'tr' }: { lang?: WebLang }) {
             </div>
             <span className="text-sm font-bold tracking-tight">ShopLens</span>
             <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9px] text-emerald-200">
-              v1.7
+              v1.8
             </span>
             <span className="rounded bg-emerald-300 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#0B3B36]">
               {isEn ? 'EN' : 'TR'}

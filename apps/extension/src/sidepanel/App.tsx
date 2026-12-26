@@ -122,6 +122,14 @@ import {
   type SavedCostProfile,
 } from './v17-tools';
 import {
+  buildComplaintPareto,
+  calculateAdMetrics,
+  calculateCashflowWorkingCapital,
+  calculateStockReorder,
+  checkRestrictedHealthClaims,
+  comparePriceTiers,
+} from './v18-tools';
+import {
   tr,
   translateAuditCategory,
   translateCheckupStatus,
@@ -311,6 +319,16 @@ export function App() {
   const [replyLoading, setReplyLoading] = useState(false);
   const [replyText, setReplyText] = useState('');
   const [replyModel, setReplyModel] = useState<string | null>(null);
+
+  // v1.8 Mission-Critical Seller Protection States
+  const [convRatePct, setConvRatePct] = useState(2.5);
+  const [tierPriceB, setTierPriceB] = useState(549);
+  const [tierShippingB, setTierShippingB] = useState(85);
+  const [monthlyUnits, setMonthlyUnits] = useState(200);
+  const [payoutDays, setPayoutDays] = useState(21);
+  const [currentStock, setCurrentStock] = useState(120);
+  const [dailySales, setDailySales] = useState(6);
+  const [leadTimeDays, setLeadTimeDays] = useState(10);
   const [batchResults, setBatchResults] = useState<
     { url: string; title: string; qualityScore: number | null; seoScore: number | null; findingCount: number; error?: string }[]
   >([]);
@@ -1634,6 +1652,49 @@ export function App() {
     }
   }
 
+  const adMetrics = calculateAdMetrics({
+    salePrice,
+    unitCost,
+    commissionPct,
+    withholdingPct,
+    serviceFeeTry,
+    shippingCost,
+    vatPct,
+    currentAdSpendPct: adSpendPct,
+    conversionRatePct: convRatePct,
+  });
+  const tierCompare = comparePriceTiers({
+    priceA: salePrice,
+    shippingA: shippingCost,
+    priceB: tierPriceB,
+    shippingB: tierShippingB,
+    unitCost,
+    commissionPct,
+    adSpendPct,
+    withholdingPct,
+    serviceFeeTry,
+    vatPct,
+  });
+  const cashflow = calculateCashflowWorkingCapital({
+    monthlyUnits,
+    payoutDays,
+    unitCost,
+    shippingCost,
+    salePrice,
+    netProfitPerSale,
+  });
+  const stockReorder = calculateStockReorder({
+    currentStock,
+    dailySales,
+    leadTimeDays,
+  });
+  const restrictedClaims = extracted
+    ? checkRestrictedHealthClaims(`${extracted.product.title} ${extracted.product.description.slice(0, 2000)}`)
+    : [];
+  const complaintPareto = faqResult?.insights?.complaintWarnings?.length
+    ? buildComplaintPareto(faqResult.insights.complaintWarnings)
+    : [];
+
   const imageAudits: ImageResolutionAudit[] = pageExtras?.imageAudits ?? [];
   const otherSellers = pageExtras?.otherSellers ?? [];
   const similarProducts = pageExtras?.similarProducts ?? [];
@@ -1884,7 +1945,7 @@ export function App() {
             <ScanSearch className="h-4 w-4 text-emerald-300 shrink-0" />
             <span className="font-bold text-sm tracking-tight">ShopLens</span>
             <span className="rounded bg-emerald-400/20 px-1.5 py-0.5 font-mono text-[9px] text-emerald-200">
-              v1.7
+              v1.8
             </span>
             <button
               type="button"
@@ -2186,6 +2247,143 @@ export function App() {
                 )}
               </div>
             )}
+
+            {/* v1.8 Break-Even ROAS / ACOS / Max CPC Card */}
+            <div className={`rounded-xl border p-3.5 space-y-2 text-xs ${
+              adMetrics.isBurningAdBudget ? 'border-rose-300 bg-rose-50/70' : 'border-emerald-200 bg-white'
+            }`}>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-[#0B3B36]">
+                  {tr(lang, 'Başabaş ROAS / ACOS & Maks. CPC', 'Break-Even ROAS / ACOS & Max CPC')}
+                </span>
+                {adMetrics.isBurningAdBudget && (
+                  <span className="rounded bg-rose-200 px-1.5 py-0.5 text-[9px] font-bold text-rose-950">
+                    {tr(lang, 'ZARARLI REKLAM', 'BURNING BUDGET')}
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-3 gap-1.5 text-center text-[10.5px]">
+                <div className="rounded-lg bg-white border border-zinc-200 py-1.5 px-1">
+                  <div className="text-[9px] text-zinc-500">{tr(lang, 'Başabaş ACOS', 'BE ACOS')}</div>
+                  <div className="font-mono font-extrabold text-[#0B3B36]">%{adMetrics.breakEvenAcosPct}</div>
+                </div>
+                <div className="rounded-lg bg-white border border-zinc-200 py-1.5 px-1">
+                  <div className="text-[9px] text-zinc-500">{tr(lang, 'Başabaş ROAS', 'BE ROAS')}</div>
+                  <div className="font-mono font-extrabold text-[#0B3B36]">
+                    {adMetrics.breakEvenRoas !== null ? `${adMetrics.breakEvenRoas}x` : '—'}
+                  </div>
+                </div>
+                <div className="rounded-lg bg-white border border-zinc-200 py-1.5 px-1">
+                  <div className="text-[9px] text-zinc-500">{tr(lang, 'Maks. CPC', 'Max CPC')}</div>
+                  <div className="font-mono font-extrabold text-amber-800">
+                    {adMetrics.maxCpcTry !== null ? `${adMetrics.maxCpcTry} TL` : '—'}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2 text-[10px] text-zinc-600">
+                <span>{tr(lang, 'Tahmini Dönüşüm Oranı (%):', 'Est. Conversion Rate (%):')}</span>
+                <input
+                  type="number"
+                  step="0.1"
+                  value={convRatePct}
+                  onChange={(e) => setConvRatePct(Number(e.target.value))}
+                  className="w-16 rounded border border-zinc-300 bg-white px-1.5 py-0.5 font-mono text-[10.5px] text-right"
+                />
+              </div>
+            </div>
+
+            {/* v1.8 Shipping Tier (Barem) 2-Price Compare */}
+            <details className="rounded-xl border border-zinc-200 bg-white p-3.5 text-xs">
+              <summary className="cursor-pointer font-bold text-[#0B3B36] flex items-center justify-between gap-2">
+                <span>{tr(lang, 'Barem / 2 Fiyat Karşılaştırması', 'Shipping Tier / 2-Price Compare')}</span>
+                <span className="font-mono text-[10px] text-zinc-500">
+                  {salePrice} vs {tierPriceB} TL
+                </span>
+              </summary>
+              <div className="mt-2.5 space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="space-y-0.5">
+                    <span className="text-[9.5px] text-zinc-500">{tr(lang, 'Alternatif Fiyat B (TL)', 'Alt Price B (TL)')}</span>
+                    <input type="number" value={tierPriceB} onChange={(e) => setTierPriceB(Number(e.target.value))} className="w-full rounded border border-zinc-300 px-2 py-1 font-mono text-[11px]" />
+                  </label>
+                  <label className="space-y-0.5">
+                    <span className="text-[9.5px] text-zinc-500">{tr(lang, 'B Kargo Baremi (TL)', 'Tier B Shipping (TL)')}</span>
+                    <input type="number" value={tierShippingB} onChange={(e) => setTierShippingB(Number(e.target.value))} className="w-full rounded border border-zinc-300 px-2 py-1 font-mono text-[11px]" />
+                  </label>
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-center text-[10.5px]">
+                  <div className={`rounded-lg border py-1.5 ${tierCompare.betterOption === 'A' ? 'border-emerald-300 bg-emerald-50 font-bold' : 'border-zinc-200 bg-zinc-50'}`}>
+                    <div className="text-[9px] text-zinc-500">A: {salePrice} TL</div>
+                    <div className="font-mono">{tierCompare.profitA} TL</div>
+                  </div>
+                  <div className={`rounded-lg border py-1.5 ${tierCompare.betterOption === 'B' ? 'border-emerald-300 bg-emerald-50 font-bold' : 'border-zinc-200 bg-zinc-50'}`}>
+                    <div className="text-[9px] text-zinc-500">B: {tierPriceB} TL</div>
+                    <div className="font-mono">{tierCompare.profitB} TL</div>
+                  </div>
+                </div>
+                <p className="text-[10px] text-zinc-600">
+                  {tierCompare.betterOption === 'EQUAL'
+                    ? tr(lang, 'İki fiyat seçeneği aynı net kârı bırakıyor.', 'Both price tiers yield identical profit.')
+                    : tierCompare.betterOption === 'B'
+                      ? tr(lang, `B fiyatı sipariş başı +${Math.abs(tierCompare.diffTry)} TL daha kârlı.`, `Tier B yields +${Math.abs(tierCompare.diffTry)} TL more per order.`)
+                      : tr(lang, `Dikkat: B baremi yüzünden A fiyatı sipariş başı +${Math.abs(tierCompare.diffTry)} TL daha kârlı!`, `Warning: Tier A yields +${Math.abs(tierCompare.diffTry)} TL more due to shipping tier jump!`)}
+                </p>
+              </div>
+            </details>
+
+            {/* v1.8 Cashflow & Working Capital + Stock Reorder */}
+            <details className="rounded-xl border border-zinc-200 bg-white p-3.5 text-xs">
+              <summary className="cursor-pointer font-bold text-[#0B3B36] flex items-center justify-between gap-2">
+                <span>{tr(lang, 'Nakit Akışı & Stok Tükenme Hesabı', 'Cashflow & Stockout Planner')}</span>
+                <span className="font-mono text-[10px] text-zinc-500">{payoutDays} {tr(lang, 'gün vade', 'd payout')}</span>
+              </summary>
+              <div className="mt-2.5 space-y-2.5">
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="space-y-0.5">
+                    <span className="text-[9.5px] text-zinc-500">{tr(lang, 'Aylık Hedef Adet', 'Monthly Units')}</span>
+                    <input type="number" value={monthlyUnits} onChange={(e) => setMonthlyUnits(Number(e.target.value))} className="w-full rounded border border-zinc-300 px-2 py-1 font-mono text-[11px]" />
+                  </label>
+                  <label className="space-y-0.5">
+                    <span className="text-[9.5px] text-zinc-500">{tr(lang, 'Ödeme Vadesi (Gün)', 'Payout Days')}</span>
+                    <select value={payoutDays} onChange={(e) => setPayoutDays(Number(e.target.value))} className="w-full rounded border border-zinc-300 bg-white px-2 py-1 font-mono text-[11px]">
+                      {[7, 14, 21, 28, 35, 45].map((d) => <option key={d} value={d}>{d} {tr(lang, 'gün', 'days')}</option>)}
+                    </select>
+                  </label>
+                </div>
+                <div className="rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-2 text-[10.5px] space-y-0.5">
+                  <div>{tr(lang, 'İçeride kilitlenen sermaye:', 'Locked working capital:')} <strong className="font-mono text-amber-950">{cashflow.capitalLockedTry.toLocaleString('tr-TR')} TL</strong></div>
+                  <div className="text-zinc-600">{tr(lang, 'Aylık ciro:', 'Rev:')} {cashflow.monthlyRevenueTry.toLocaleString('tr-TR')} TL • {tr(lang, 'Net kâr:', 'Net:')} {cashflow.monthlyNetProfitTry.toLocaleString('tr-TR')} TL</div>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-zinc-100">
+                  <label className="space-y-0.5">
+                    <span className="text-[9px] text-zinc-500">{tr(lang, 'Stok', 'Stock')}</span>
+                    <input type="number" value={currentStock} onChange={(e) => setCurrentStock(Number(e.target.value))} className="w-full rounded border border-zinc-300 px-1.5 py-1 font-mono text-[10.5px]" />
+                  </label>
+                  <label className="space-y-0.5">
+                    <span className="text-[9px] text-zinc-500">{tr(lang, 'Günlük Sat.', 'Daily Sales')}</span>
+                    <input type="number" value={dailySales} onChange={(e) => setDailySales(Number(e.target.value))} className="w-full rounded border border-zinc-300 px-1.5 py-1 font-mono text-[10.5px]" />
+                  </label>
+                  <label className="space-y-0.5">
+                    <span className="text-[9px] text-zinc-500">{tr(lang, 'Tedarik (gün)', 'Lead (d)')}</span>
+                    <input type="number" value={leadTimeDays} onChange={(e) => setLeadTimeDays(Number(e.target.value))} className="w-full rounded border border-zinc-300 px-1.5 py-1 font-mono text-[10.5px]" />
+                  </label>
+                </div>
+                {stockReorder.daysUntilStockout !== null && (
+                  <div className={`rounded-lg border px-2.5 py-1.5 text-[10.5px] ${
+                    stockReorder.urgency === 'CRITICAL'
+                      ? 'bg-rose-50 border-rose-200 text-rose-900'
+                      : stockReorder.urgency === 'WARN'
+                        ? 'bg-amber-50 border-amber-200 text-amber-900'
+                        : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  }`}>
+                    <strong>{stockReorder.daysUntilStockout} {tr(lang, 'gün sonra stok biter!', 'days left!')}</strong>{' '}
+                    {stockReorder.urgency === 'CRITICAL'
+                      ? tr(lang, `Hemen sipariş verin (öneri: ${stockReorder.suggestedOrderQty} adet).`, `Reorder NOW (suggested: ${stockReorder.suggestedOrderQty} units).`)
+                      : tr(lang, `${stockReorder.reorderInDays} gün içinde ${stockReorder.suggestedOrderQty} adet sipariş önerilir.`, `Reorder ${stockReorder.suggestedOrderQty} units within ${stockReorder.reorderInDays} days.`)}
+                  </div>
+                )}
+              </div>
+            </details>
 
             {/* v1.7 Campaign / Discount Profit Simulator */}
             <div className="rounded-xl border border-amber-200 bg-white p-3.5 space-y-2.5 text-xs">
@@ -2493,6 +2691,28 @@ export function App() {
                     </div>
                   </div>
                 </div>
+
+                {/* v1.8 Complaint Pareto Top Return Drivers (%) */}
+                {complaintPareto.length > 0 && (
+                  <div className="rounded-xl border border-amber-200 bg-white p-3 space-y-2">
+                    <div className="text-[11px] font-bold text-amber-950">
+                      {tr(lang, 'En Büyük İade Sebepleri (Pareto %)', 'Top Return Drivers (Pareto %)')}
+                    </div>
+                    <div className="space-y-1.5">
+                      {complaintPareto.map((b) => (
+                        <div key={b.id} className="space-y-0.5 text-[10px]">
+                          <div className="flex justify-between font-semibold text-zinc-700">
+                            <span>{lang === 'en' ? b.labelEn : b.labelTr}</span>
+                            <span className="font-mono text-rose-800">%{b.pct} ({b.count})</span>
+                          </div>
+                          <div className="h-1.5 w-full rounded-full bg-zinc-100 overflow-hidden">
+                            <div className="h-full bg-rose-500 rounded-full" style={{ width: `${b.pct}%` }} />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {faqResult.insights.complaintWarnings.length > 0 && (
                   <div className="rounded-xl border border-rose-200 bg-white p-3 space-y-1.5">
@@ -4071,6 +4291,19 @@ export function App() {
                             </div>
                           </div>
                         </div>
+                        {/* v1.8 Buybox / Price War Guard */}
+                        {(!pageExtras?.currency || pageExtras.currency.toUpperCase() === 'TRY') &&
+                          breakEvenPrice > 0 &&
+                          marketMin < breakEvenPrice && (
+                            <div className="rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-2 text-[10.5px] font-semibold text-rose-900 leading-snug">
+                              {tr(
+                                lang,
+                                `⚠️ Fiyat Savaşı Uyarısı: En düşük rakip (${marketMin.toLocaleString('tr-TR')} TL) sizin başabaş fiyatınızın (${breakEvenPrice.toLocaleString('tr-TR')} TL) altında — zararlı indirime girmeyin!`,
+                                `⚠️ Price War Alert: Lowest competitor (${marketMin.toLocaleString('tr-TR')} TL) is below your break-even (${breakEvenPrice.toLocaleString('tr-TR')} TL) — avoid racing to a loss!`,
+                              )}
+                            </div>
+                          )}
+
                         {pageExtras?.priceTry && (
                           <div className="rounded-lg bg-zinc-50 border border-zinc-200 px-2.5 py-1.5 text-[11px] text-zinc-700">
                             {tr(lang, 'Bu ürün', 'This item')} (
@@ -4972,6 +5205,32 @@ export function App() {
 
                 {auditSubTab === 'risk' && (
                   <>
+                    {/* v1.8 Restricted Health / Regulatory Claims Pre-Check */}
+                    {restrictedClaims.length > 0 && (
+                      <div className="rounded-xl border border-rose-300 bg-rose-50 p-3.5 space-y-1.5">
+                        <div className="text-xs font-bold text-rose-950">
+                          {tr(
+                            lang,
+                            '⚠️ Mevzuat / Yasaklı İfade Ön Kontrolü',
+                            '⚠️ Restricted / Health Claim Pre-Check',
+                          )} ({restrictedClaims.length})
+                        </div>
+                        <p className="text-[11px] text-rose-900 leading-relaxed">
+                          {tr(
+                            lang,
+                            `Tespit edilen riskli ifadeler: ${restrictedClaims.map((c) => c.phrase).slice(0, 6).join(', ')}. Sağlık/tedavi veya kesin sonuç vaatleri ceza ve ilan kaldırma riski doğurabilir.`,
+                            `Risky claim(s) detected: ${restrictedClaims.map((c) => c.phrase).slice(0, 6).join(', ')}. Medical or absolute-guarantee claims risk penalties or listing takedowns.`,
+                          )}
+                        </p>
+                        <p className="text-[9.5px] text-rose-700/80">
+                          {tr(
+                            lang,
+                            'Bilgilendirme amaçlı ön kontroldür; hukuki tavsiye yerine geçmez.',
+                            'Informational pre-check only; not legal advice.',
+                          )}
+                        </p>
+                      </div>
+                    )}
                     {improvedDraft && findings.length > 0 && (
                       <div className="rounded-xl border border-[#0B3B36]/30 bg-[#0B3B36] text-white p-3.5 space-y-2">
                         <div className="flex items-center justify-between gap-2">
