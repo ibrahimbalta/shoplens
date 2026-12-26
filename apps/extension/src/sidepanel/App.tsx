@@ -3950,61 +3950,164 @@ export function App() {
               </div>
             )}
 
-            {/* Quick-Action Welcome Cards when no product has been scanned yet */}
+            {/* v1.8.1 Quick-Action Welcome Hub: 2x3 Grid + Live Summary Strip + Recent 3 Audits */}
             {!extracted && !loading && (
-              <div className="grid grid-cols-2 gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setTab('profit')}
-                  className="rounded-xl border border-zinc-200 bg-white p-3 text-left hover:border-[#0B3B36] transition-colors space-y-1"
-                >
-                  <Calculator className="h-4 w-4 text-emerald-700" />
-                  <div className="text-xs font-bold text-zinc-900">
-                    {tr(lang, 'Kâr & İade Hesapla', 'Profit & Returns')}
+              <div className="space-y-2.5 pt-1">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setTab('profit')}
+                    className="rounded-xl border border-zinc-200 bg-white p-3 text-left hover:border-[#0B3B36] transition-colors space-y-1"
+                  >
+                    <Calculator className="h-4 w-4 text-emerald-700" />
+                    <div className="text-xs font-bold text-zinc-900">
+                      {tr(lang, 'Kâr, Desi & ROAS', 'Profit, Desi & ROAS')}
+                    </div>
+                    <div className="text-[10px] text-zinc-500 leading-snug">
+                      {tr(lang, 'Net kâr, barem & kampanya simülatörü', 'Net profit, tiers & campaign sim')}
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab('reviews')}
+                    className="rounded-xl border border-zinc-200 bg-white p-3 text-left hover:border-[#0B3B36] transition-colors space-y-1"
+                  >
+                    <MessageSquareText className="h-4 w-4 text-sky-700" />
+                    <div className="text-xs font-bold text-zinc-900">
+                      {tr(lang, 'Yorum & Yanıt', 'Reviews & Reply')}
+                    </div>
+                    <div className="text-[10px] text-zinc-500 leading-snug">
+                      {tr(lang, 'Şikâyet %, SSS & hazır müşteri yanıtı', 'Pareto %, FAQ & ready replies')}
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab('store')}
+                    className="rounded-xl border border-zinc-200 bg-white p-3 text-left hover:border-[#0B3B36] transition-colors space-y-1"
+                  >
+                    <Store className="h-4 w-4 text-amber-700" />
+                    <div className="text-xs font-bold text-zinc-900">
+                      {tr(lang, 'Mağaza Tara', 'Store Scan')}
+                    </div>
+                    <div className="text-[10px] text-zinc-500 leading-snug">
+                      {tr(lang, '60 ürüne kadar hızlı risk kontrolü', 'Quick risk check up to 60 items')}
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab('store')}
+                    className="rounded-xl border border-zinc-200 bg-white p-3 text-left hover:border-[#0B3B36] transition-colors space-y-1"
+                  >
+                    <ScanSearch className="h-4 w-4 text-teal-700" />
+                    <div className="text-xs font-bold text-zinc-900">
+                      {tr(lang, 'Fırsat & Kelime', 'Keywords & Gaps')}
+                    </div>
+                    <div className="text-[10px] text-zinc-500 leading-snug">
+                      {tr(lang, 'Medyan fiyat & en çok aranan kelimeler', 'Median price & top title keywords')}
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab('compare')}
+                    className="rounded-xl border border-zinc-200 bg-white p-3 text-left hover:border-[#0B3B36] transition-colors space-y-1"
+                  >
+                    <GitCompare className="h-4 w-4 text-rose-700" />
+                    <div className="text-xs font-bold text-zinc-900">
+                      {tr(lang, 'Rakip Kıyasla', 'Compare Listings')}
+                    </div>
+                    <div className="text-[10px] text-zinc-500 leading-snug">
+                      {tr(lang, '2 ilan + eksik görsel çekim listesi', '2 listings + missing shot list')}
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab('compare')}
+                    className="rounded-xl border border-zinc-200 bg-white p-3 text-left hover:border-[#0B3B36] transition-colors space-y-1"
+                  >
+                    <div className="flex items-center justify-between">
+                      <BookmarkCheck className="h-4 w-4 text-[#0B3B36]" />
+                      {watchlist.length > 0 && (
+                        <span className="rounded-full bg-[#0B3B36] px-1.5 py-0.5 font-mono text-[9px] font-bold text-emerald-200 leading-none">
+                          {watchlist.length}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs font-bold text-zinc-900">
+                      {tr(lang, 'Fiyat Takip', 'Price Watchlist')}
+                    </div>
+                    <div className="text-[10px] text-zinc-500 leading-snug">
+                      {tr(lang, 'Kayıtlı rakipler & fiyat değişimi (%)', 'Tracked rivals & % price changes')}
+                    </div>
+                  </button>
+                </div>
+
+                {/* Clickable Compact Status Summary Strip */}
+                <div className="grid grid-cols-3 divide-x divide-zinc-200 rounded-xl border border-zinc-200 bg-white text-center text-[10px]">
+                  <button
+                    type="button"
+                    onClick={() => setTab('compare')}
+                    className="py-2 px-1 text-zinc-600 hover:bg-emerald-50/60 hover:text-[#0B3B36] transition-colors rounded-l-xl"
+                  >
+                    {tr(lang, 'Takipte:', 'Watching:')} <strong className="font-mono text-zinc-900">{watchlist.length}</strong>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab('profit')}
+                    className="py-2 px-1 text-zinc-600 hover:bg-emerald-50/60 hover:text-[#0B3B36] transition-colors"
+                  >
+                    {tr(lang, 'Profil:', 'Profiles:')} <strong className="font-mono text-zinc-900">{costProfiles.length}</strong>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab('history')}
+                    className="py-2 px-1 text-zinc-600 hover:bg-emerald-50/60 hover:text-[#0B3B36] transition-colors rounded-r-xl"
+                  >
+                    {tr(lang, 'Geçmiş:', 'History:')} <strong className="font-mono text-zinc-900">{history.length}</strong>
+                  </button>
+                </div>
+
+                {/* Compact Recent Audits Preview (shown only when history exists) */}
+                {history.length > 0 && (
+                  <div className="rounded-xl border border-zinc-200 bg-white p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                        {tr(lang, 'Son Denetimler', 'Recent Audits')}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setTab('history')}
+                        className="text-[10px] font-bold text-[#0B3B36] hover:underline"
+                      >
+                        {tr(lang, 'Tümünü gör →', 'View all →')}
+                      </button>
+                    </div>
+                    <div className="space-y-1.5">
+                      {history.slice(0, 3).map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setTab('history')}
+                          className="w-full flex items-center justify-between gap-2 rounded-lg bg-[#FAFAF9] border border-zinc-100 px-2.5 py-1.5 text-left hover:border-emerald-200 transition-colors"
+                        >
+                          <span className="text-[11px] font-semibold text-zinc-800 truncate">
+                            {item.title}
+                          </span>
+                          <span
+                            className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9.5px] font-bold ${
+                              item.score >= 85
+                                ? 'bg-emerald-100 text-emerald-900'
+                                : item.score >= 65
+                                  ? 'bg-amber-100 text-amber-900'
+                                  : 'bg-rose-100 text-rose-900'
+                            }`}
+                          >
+                            {item.score}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <div className="text-[10px] text-zinc-500">
-                    {tr(lang, 'Komisyon, net kâr & başabaş', 'Fees, net profit & break-even')}
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTab('reviews')}
-                  className="rounded-xl border border-zinc-200 bg-white p-3 text-left hover:border-[#0B3B36] transition-colors space-y-1"
-                >
-                  <MessageSquareText className="h-4 w-4 text-sky-700" />
-                  <div className="text-xs font-bold text-zinc-900">
-                    {tr(lang, 'Yorum Madencisi', 'Review Miner')}
-                  </div>
-                  <div className="text-[10px] text-zinc-500">
-                    {tr(lang, 'Şikâyetlerden hazır SSS üret', 'Turn reviews into FAQ copy')}
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTab('store')}
-                  className="rounded-xl border border-zinc-200 bg-white p-3 text-left hover:border-[#0B3B36] transition-colors space-y-1"
-                >
-                  <Store className="h-4 w-4 text-amber-700" />
-                  <div className="text-xs font-bold text-zinc-900">
-                    {tr(lang, 'Mağaza Tara', 'Store Scan')}
-                  </div>
-                  <div className="text-[10px] text-zinc-500">
-                    {tr(lang, '60 ürüne kadar hızlı kontrol', 'Quick check up to 60 items')}
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTab('compare')}
-                  className="rounded-xl border border-zinc-200 bg-white p-3 text-left hover:border-[#0B3B36] transition-colors space-y-1"
-                >
-                  <GitCompare className="h-4 w-4 text-rose-700" />
-                  <div className="text-xs font-bold text-zinc-900">
-                    {tr(lang, 'Rakip Kıyasla', 'Compare Listings')}
-                  </div>
-                  <div className="text-[10px] text-zinc-500">
-                    {tr(lang, '2 ilanı yan yana karşılaştır', 'Compare 2 listings side by side')}
-                  </div>
-                </button>
+                )}
               </div>
             )}
 
