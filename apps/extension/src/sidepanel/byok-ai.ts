@@ -764,3 +764,136 @@ Toplam gönderilen görsel sayısı: ${loaded.length} (sırasıyla Görsel #1..#
     },
   };
 }
+
+export interface ExportTranslationResult {
+  etsyTitle: string;
+  etsyTags: string[];
+  etsyDescription: string;
+  amazonBullets: string[];
+  amazonBackendTerms: string;
+  usedModel: string;
+}
+
+/**
+ * Trendyol/TR ürününü Etsy & Amazon Global için doğal İngilizce SEO taslağına çevirir (BYOK AI).
+ */
+export async function runByokExportTranslate(
+  cfg: Pick<ByokConfig, 'provider' | 'apiKey' | 'model'>,
+  product: ProductInput,
+): Promise<{ ok: true; data: ExportTranslationResult } | { ok: false; error: string }> {
+  const systemPrompt = `You are an expert cross-border e-commerce translator and SEO specialist for Etsy and Amazon US/UK.
+Translate and optimize the provided product listing into natural, high-converting English WITHOUT inventing any fake specs, materials, or measurements.
+Never include trademarked third-party brand names (Disney, Nike, Lego, etc.).
+Return ONLY valid JSON:
+{
+  "etsyTitle": "Max 140 chars natural Etsy SEO title",
+  "etsyTags": ["13 unique multi-word English tags, EACH strictly <= 20 chars"],
+  "etsyDescription": "Clear English Etsy description with specs and care note",
+  "amazonBullets": ["5 concise uppercase-lead Amazon bullet points"],
+  "amazonBackendTerms": "Space-separated English backend keywords strictly <= 249 bytes, excluding words already in etsyTitle"
+}`;
+
+  const attrs = Object.entries(product.attributes)
+    .slice(0, 15)
+    .map(([k, v]) => `- ${k}: ${v}`)
+    .join('\n');
+  const dims = Object.entries(product.dimensions)
+    .slice(0, 8)
+    .map(([k, v]) => `- ${k}: ${v}`)
+    .join('\n');
+
+  const userPrompt = `Product Title: ${product.title}
+Brand: ${product.brand || 'None'}
+Category: ${product.category || 'General'}
+Dimensions:
+${dims || '(none)'}
+Attributes:
+${attrs || '(none)'}
+Description:
+${product.description.slice(0, 2000) || '(empty)'}`;
+
+  const res = await callProviderJson(cfg, systemPrompt, userPrompt);
+  if (!res.ok) return res;
+
+  const parsed = extractJsonObject(res.text) as Record<string, unknown> | null;
+  if (!parsed || typeof parsed !== 'object') {
+    return { ok: false, error: 'AI çeviri yanıtı JSON formatında okunamadı.' };
+  }
+
+  const etsyTitle =
+    typeof parsed.etsyTitle === 'string' ? parsed.etsyTitle.trim().slice(0, 140) : '';
+  const etsyTags = Array.isArray(parsed.etsyTags)
+    ? Array.from(
+        new Set(
+          parsed.etsyTags
+            .filter((t): t is string => typeof t === 'string')
+            .map((t) => t.trim().toLowerCase())
+            .filter((t) => t.length >= 3 && t.length <= 20),
+        ),
+      ).slice(0, 13)
+    : [];
+  const etsyDescription =
+    typeof parsed.etsyDescription === 'string' ? parsed.etsyDescription.trim() : '';
+  const amazonBullets = Array.isArray(parsed.amazonBullets)
+    ? parsed.amazonBullets
+        .filter((b): b is string => typeof b === 'string' && b.trim().length > 5)
+        .map((b) => b.trim())
+        .slice(0, 5)
+    : [];
+  const rawBackend =
+    typeof parsed.amazonBackendTerms === 'string' ? parsed.amazonBackendTerms.trim() : '';
+  const amazonBackendTerms = new TextEncoder().encode(rawBackend).length <= 249
+    ? rawBackend
+    : rawBackend.slice(0, 240).trim();
+
+  if (!etsyTitle && amazonBullets.length === 0) {
+    return { ok: false, error: 'AI ihracat taslağı üretemedi.' };
+  }
+
+  return {
+    ok: true,
+    data: {
+      etsyTitle,
+      etsyTags,
+      etsyDescription,
+      amazonBullets,
+      amazonBackendTerms,
+      usedModel: res.usedModel,
+    },
+  };
+}
+
+/**
+ * Tek bir müşteri sorusuna nazik, kurumsal ve iade önleyici hazır satıcı yanıtı üretir (BYOK AI).
+ */
+export async function runByokCustomerReply(
+  cfg: Pick<ByokConfig, 'provider' | 'apiKey' | 'model'>,
+  question: string,
+  product: Pick<ProductInput, 'title' | 'description' | 'attributes'>,
+  lang: 'tr' | 'en',
+): Promise<{ ok: true; data: { reply: string; usedModel: string } } | { ok: false; error: string }> {
+  const targetLang = lang === 'en' ? 'English' : 'Turkish';
+  const systemPrompt = `You are a polite, trustworthy e-commerce customer support specialist.
+Write a concise, warm, anti-return reply in ${targetLang} answering the buyer's question using ONLY verified facts from the product info (never invent specs, stock, or delivery guarantees). End with a gentle helpful closing.
+Return ONLY valid JSON: { "reply": "..." }`;
+
+  const attrs = Object.entries(product.attributes)
+    .slice(0, 12)
+    .map(([k, v]) => `${k}: ${v}`)
+    .join(' | ');
+
+  const userPrompt = `Product: ${product.title}
+Specs: ${attrs || '(none)'}
+Description excerpt: ${product.description.slice(0, 1000) || '(none)'}
+Customer question: ${question.slice(0, 500)}`;
+
+  const res = await callProviderJson(cfg, systemPrompt, userPrompt);
+  if (!res.ok) return res;
+
+  const parsed = extractJsonObject(res.text) as Record<string, unknown> | null;
+  const reply = parsed && typeof parsed.reply === 'string' ? parsed.reply.trim() : '';
+  if (!reply) {
+    return { ok: false, error: 'AI yanıt üretemedi.' };
+  }
+  return { ok: true, data: { reply, usedModel: res.usedModel } };
+}

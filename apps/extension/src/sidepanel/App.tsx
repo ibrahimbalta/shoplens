@@ -52,6 +52,8 @@ import {
   BYOK_PROVIDER_LABELS,
   getDefaultModel,
   runByokCompareAdvice,
+  runByokCustomerReply,
+  runByokExportTranslate,
   runByokProductAudit,
   runByokReviewFaq,
   runByokVisionImageAudit,
@@ -59,6 +61,7 @@ import {
   testByokConnection,
   type AiMode,
   type ByokProvider,
+  type ExportTranslationResult,
   type VisionAuditResult,
 } from './byok-ai';
 import { downloadCsvFile, slugifyFilename } from './csv-export';
@@ -108,6 +111,17 @@ import {
   type WatchlistItem,
 } from './v16-tools';
 import {
+  analyzeSearchOpportunity,
+  buildImageShotChecklist,
+  calculateCampaignDiscount,
+  generateCustomerReplyLocal,
+  loadCostProfiles,
+  removeCostProfile,
+  saveCostProfiles,
+  upsertCostProfile,
+  type SavedCostProfile,
+} from './v17-tools';
+import {
   tr,
   translateAuditCategory,
   translateCheckupStatus,
@@ -153,6 +167,8 @@ interface CompareSnapshot {
   priceTry: number | null;
   currency?: string;
   imageCount: number;
+  imageUrls?: string[];
+  sector?: string;
   descLength: number;
   findingCount: number;
 }
@@ -280,6 +296,21 @@ export function App() {
   const batchCancelRef = useRef(false);
   const [batchProgress, setBatchProgress] = useState<{ done: number; total: number; current: string } | null>(null);
   const [etsySafeSkip, setEtsySafeSkip] = useState(true);
+
+  // v1.7 Campaign Discount Simulator & Saved Cost Profiles
+  const [campaignPct, setCampaignPct] = useState(15);
+  const [costProfiles, setCostProfiles] = useState<SavedCostProfile[]>([]);
+  const [profileNameInput, setProfileNameInput] = useState('');
+
+  // v1.7 Export Translator (TR -> EN Etsy/Amazon)
+  const [exportAiLoading, setExportAiLoading] = useState(false);
+  const [exportResult, setExportResult] = useState<ExportTranslationResult | null>(null);
+
+  // v1.7 Single Customer Question Reply Generator
+  const [singleQuestion, setSingleQuestion] = useState('');
+  const [replyLoading, setReplyLoading] = useState(false);
+  const [replyText, setReplyText] = useState('');
+  const [replyModel, setReplyModel] = useState<string | null>(null);
   const [batchResults, setBatchResults] = useState<
     { url: string; title: string; qualityScore: number | null; seoScore: number | null; findingCount: number; error?: string }[]
   >([]);
@@ -331,6 +362,7 @@ export function App() {
             setHistory(res.auditHistory as LocalHistoryItem[]);
           }
           void loadWatchlist().then((wl) => setWatchlist(wl));
+          void loadCostProfiles().then((cp) => setCostProfiles(cp));
           if (res.compareA) setCompareA(res.compareA as CompareSnapshot);
           if (res.compareB) setCompareB(res.compareB as CompareSnapshot);
           if (res[DAILY_USAGE_STORAGE_KEY]) {
@@ -768,6 +800,7 @@ export function App() {
     setPageExtras(null);
     setVisionResult(null);
     setVisionError(null);
+    setExportResult(null);
 
     try {
       await ensureActiveTabPermission();
@@ -1082,6 +1115,8 @@ export function App() {
       priceTry: pageExtras?.priceTry ?? null,
       currency: pageExtras?.currency ?? 'TRY',
       imageCount: extracted.product.images.length,
+      imageUrls: extracted.product.images.slice(0, 6).map((im) => im.url),
+      sector: seoPkg.sector,
       descLength: extracted.product.description.length,
       findingCount: findings.length,
     };
@@ -1485,6 +1520,120 @@ export function App() {
     );
   }
 
+  const searchOpp = storeCards.length > 0 ? analyzeSearchOpportunity(storeCards) : null;
+  const campaignResult = calculateCampaignDiscount({
+    salePrice,
+    discountPct: campaignPct,
+    unitCost,
+    commissionPct,
+    adSpendPct,
+    withholdingPct,
+    serviceFeeTry,
+    shippingCost,
+    vatPct,
+    baselineNetProfit: netProfitPerSale,
+  });
+
+  function handleSaveCostProfile() {
+    const name = profileNameInput.trim() || extracted?.product.title.slice(0, 36) || '';
+    if (!name) {
+      setError(tr(lang, 'Önce bir profil adı girin veya ürün denetleyin.', 'Enter a profile name or audit a product first.'));
+      return;
+    }
+    const next = upsertCostProfile(costProfiles, {
+      name,
+      unitCost,
+      commissionPct,
+      shippingCost,
+      returnCost,
+      returnRatePct,
+      adSpendPct,
+      serviceFeeTry,
+      withholdingPct,
+      vatPct,
+      desiL,
+      desiW,
+      desiH,
+      desiKg,
+    });
+    setCostProfiles(next);
+    setProfileNameInput('');
+    void saveCostProfiles(next);
+    setModeNote(tr(lang, `“${name}” maliyet profili kaydedildi.`, `Saved cost profile “${name}”.`));
+  }
+
+  function handleApplyCostProfile(cp: SavedCostProfile) {
+    setUnitCost(cp.unitCost);
+    setCommissionPct(cp.commissionPct);
+    setShippingCost(cp.shippingCost);
+    setReturnCost(cp.returnCost);
+    setReturnRatePct(cp.returnRatePct);
+    setAdSpendPct(cp.adSpendPct);
+    setServiceFeeTry(cp.serviceFeeTry);
+    setWithholdingPct(cp.withholdingPct);
+    setVatPct(cp.vatPct);
+    setDesiL(cp.desiL);
+    setDesiW(cp.desiW);
+    setDesiH(cp.desiH);
+    setDesiKg(cp.desiKg);
+    setModeNote(tr(lang, `“${cp.name}” profili uygulandı.`, `Applied profile “${cp.name}”.`));
+  }
+
+  function handleDeleteCostProfile(id: string) {
+    const next = removeCostProfile(costProfiles, id);
+    setCostProfiles(next);
+    void saveCostProfiles(next);
+  }
+
+  async function handleRunExportTranslate() {
+    if (!extracted) return;
+    if (!requirePro(tr(lang, 'İhracat AI Çevirici (TR → EN)', 'Export AI Translator (TR → EN)'))) return;
+    if (aiMode !== 'byok' || !byokApiKey.trim()) {
+      setTab('settings');
+      setError(tr(lang, 'İngilizce ihracat çevirisi için Ayarlar → Kendi AI sekmesinden Gemini veya OpenAI anahtarınızı kaydedin.', 'Save your Gemini or OpenAI API key in Settings → BYOK AI for English export translation.'));
+      return;
+    }
+    setExportAiLoading(true);
+    setError(null);
+    try {
+      const res = await runByokExportTranslate(
+        { provider: byokProvider, apiKey: byokApiKey, model: byokModel },
+        extracted.product,
+      );
+      if (res.ok) setExportResult(res.data);
+      else setError(res.error);
+    } finally {
+      setExportAiLoading(false);
+    }
+  }
+
+  async function handleGenerateSingleReply() {
+    const q = singleQuestion.trim();
+    if (!q) return;
+    setReplyLoading(true);
+    setError(null);
+    const prodTitle = extracted?.product.title || '';
+    try {
+      if (isPro && aiMode === 'byok' && byokApiKey.trim() && extracted) {
+        const res = await runByokCustomerReply(
+          { provider: byokProvider, apiKey: byokApiKey, model: byokModel },
+          q,
+          extracted.product,
+          lang,
+        );
+        if (res.ok) {
+          setReplyText(res.data.reply);
+          setReplyModel(res.data.usedModel);
+          return;
+        }
+      }
+      setReplyText(generateCustomerReplyLocal(q, prodTitle, lang));
+      setReplyModel(tr(lang, 'Yerel Şablon', 'Local Template'));
+    } finally {
+      setReplyLoading(false);
+    }
+  }
+
   const imageAudits: ImageResolutionAudit[] = pageExtras?.imageAudits ?? [];
   const otherSellers = pageExtras?.otherSellers ?? [];
   const similarProducts = pageExtras?.similarProducts ?? [];
@@ -1735,7 +1884,7 @@ export function App() {
             <ScanSearch className="h-4 w-4 text-emerald-300 shrink-0" />
             <span className="font-bold text-sm tracking-tight">ShopLens</span>
             <span className="rounded bg-emerald-400/20 px-1.5 py-0.5 font-mono text-[9px] text-emerald-200">
-              v1.6
+              v1.7
             </span>
             <button
               type="button"
@@ -2038,6 +2187,116 @@ export function App() {
               </div>
             )}
 
+            {/* v1.7 Campaign / Discount Profit Simulator */}
+            <div className="rounded-xl border border-amber-200 bg-white p-3.5 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-amber-950">
+                  {tr(lang, 'Kampanya / İndirim Simülatörü', 'Campaign / Discount Simulator')}
+                </span>
+                <span className={`rounded px-1.5 py-0.5 font-mono text-[9.5px] font-bold ${
+                  campaignResult.status === 'SAFE'
+                    ? 'bg-emerald-100 text-emerald-900'
+                    : campaignResult.status === 'BREAK_EVEN'
+                      ? 'bg-amber-100 text-amber-900'
+                      : 'bg-rose-100 text-rose-900'
+                }`}>
+                  {campaignResult.status === 'SAFE'
+                    ? tr(lang, 'GİRİLİR', 'PROFITABLE')
+                    : campaignResult.status === 'BREAK_EVEN'
+                      ? tr(lang, 'BAŞABAŞ', 'BREAK-EVEN')
+                      : tr(lang, 'ZARAR', 'LOSS')}
+                </span>
+              </div>
+              <div className="grid grid-cols-5 gap-1">
+                {[5, 10, 15, 20, 30].map((pct) => (
+                  <button
+                    key={pct}
+                    type="button"
+                    onClick={() => setCampaignPct(pct)}
+                    className={`rounded-lg py-1 font-mono text-[10.5px] font-bold border transition-colors ${
+                      campaignPct === pct
+                        ? 'bg-[#0B3B36] border-[#0B3B36] text-white'
+                        : 'bg-zinc-50 border-zinc-200 text-zinc-700 hover:bg-emerald-50'
+                    }`}
+                  >
+                    -%{pct}
+                  </button>
+                ))}
+              </div>
+              <div className="rounded-lg bg-zinc-50 border border-zinc-200 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+                <div>
+                  <div className="text-zinc-500 text-[10px]">
+                    {tr(lang, 'İndirimli Fiyat:', 'Discounted:')} <strong>{campaignResult.discountedPrice.toLocaleString('tr-TR')} TL</strong>
+                  </div>
+                  <div className={`font-mono font-extrabold ${campaignResult.newNetProfit >= 0 ? 'text-[#0B3B36]' : 'text-rose-700'}`}>
+                    {campaignResult.newNetProfit.toFixed(2)} TL (%{campaignResult.newMarginPct})
+                  </div>
+                </div>
+                {campaignResult.requiredVolumeMultiplier !== null && (
+                  <div className="text-right text-[10px] text-zinc-600 leading-tight">
+                    <div>{tr(lang, 'Aynı kâr için:', 'Same total profit:')}</div>
+                    <strong className="font-mono text-amber-900">{campaignResult.requiredVolumeMultiplier}× {tr(lang, 'satış', 'sales')}</strong>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* v1.7 Saved "My Products" Cost Profiles */}
+            <details className="rounded-xl border border-zinc-200 bg-white p-3.5 text-xs">
+              <summary className="cursor-pointer font-bold text-[#0B3B36] flex items-center justify-between gap-2">
+                <span>{tr(lang, 'Kayıtlı Maliyet Profillerim', 'Saved Cost Profiles')} ({costProfiles.length})</span>
+                <span className="text-[9.5px] font-normal text-zinc-400">{tr(lang, 'Tek tık yükle', '1-click load')}</span>
+              </summary>
+              <div className="mt-2.5 space-y-2">
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={profileNameInput}
+                    onChange={(e) => setProfileNameInput(e.target.value)}
+                    placeholder={extracted?.product.title.slice(0, 26) || tr(lang, 'Profil adı (ör. Termos 500ml)', 'Profile name')}
+                    className="flex-1 rounded-lg border border-zinc-300 px-2 py-1 text-[11px]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveCostProfile}
+                    className="shrink-0 rounded-lg bg-[#0B3B36] px-2.5 py-1 text-[10.5px] font-bold text-white hover:bg-[#082c28]"
+                  >
+                    {tr(lang, 'Kaydet', 'Save')}
+                  </button>
+                </div>
+                {costProfiles.length === 0 ? (
+                  <p className="text-[10px] text-zinc-500">
+                    {tr(lang, 'Maliyet, desi ve komisyon ayarınızı bir kez kaydedip tekrar kullanabilirsiniz.', 'Save your unit cost, desi, and fees once to reuse anytime.')}
+                  </p>
+                ) : (
+                  <div className="space-y-1 max-h-40 overflow-y-auto">
+                    {costProfiles.map((cp) => (
+                      <div key={cp.id} className="rounded-lg border border-zinc-100 bg-[#FAFAF9] px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10.5px]">
+                        <button
+                          type="button"
+                          onClick={() => handleApplyCostProfile(cp)}
+                          className="min-w-0 text-left flex-1 hover:text-[#0B3B36]"
+                        >
+                          <div className="font-bold truncate">{cp.name}</div>
+                          <div className="font-mono text-[9.5px] text-zinc-500">
+                            {tr(lang, 'Alış:', 'Cost:')} {cp.unitCost} TL • {tr(lang, 'Kom:', 'Fee:')} %{cp.commissionPct} • {tr(lang, 'Kargo:', 'Ship:')} {cp.shippingCost} TL
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCostProfile(cp.id)}
+                          className="text-zinc-400 hover:text-rose-600 shrink-0"
+                          title={tr(lang, 'Sil', 'Delete')}
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </details>
+
             {/* v1.6 Desi & Estimated Shipping Cost Calculator */}
             <details className="rounded-xl border border-zinc-200 bg-white p-3.5 text-xs">
               <summary className="cursor-pointer font-bold text-[#0B3B36] flex items-center justify-between gap-2">
@@ -2326,6 +2585,50 @@ export function App() {
               </div>
             )}
 
+            {/* v1.7 Single Customer Question Ready-to-Send Reply */}
+            <div className="rounded-xl border border-emerald-200 bg-white p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-[#0B3B36]">
+                  {tr(lang, 'Hazır Müşteri Sorusu Yanıtlayıcı', 'Instant Buyer Question Reply')}
+                </span>
+                {replyModel && (
+                  <span className="rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 font-mono text-[9px] font-bold text-emerald-800">
+                    {replyModel}
+                  </span>
+                )}
+              </div>
+              <textarea
+                rows={2}
+                value={singleQuestion}
+                onChange={(e) => setSingleQuestion(e.target.value)}
+                placeholder={tr(lang, 'Müşterinin sorusunu yapıştırın (ör. Kalıbı dar mı?)...', 'Paste a customer question (e.g., Does it run small?)...')}
+                className="w-full rounded-lg border border-zinc-300 p-2 text-[11px]"
+              />
+              <button
+                type="button"
+                onClick={() => void handleGenerateSingleReply()}
+                disabled={replyLoading || !singleQuestion.trim()}
+                className="w-full rounded-lg bg-[#0B3B36] py-1.5 text-[11px] font-bold text-white hover:bg-[#082c28] disabled:opacity-50"
+              >
+                {replyLoading
+                  ? tr(lang, 'Yanıt Hazırlanıyor...', 'Generating Reply...')
+                  : tr(lang, 'Nazik & İade Önleyici Yanıt Üret', 'Generate Polite Reply')}
+              </button>
+              {replyText && (
+                <div className="rounded-lg bg-emerald-50/70 border border-emerald-200 p-2.5 space-y-1.5">
+                  <p className="text-[11px] text-emerald-950 leading-relaxed">{replyText}</p>
+                  <button
+                    type="button"
+                    onClick={() => copyWithFeedback(replyText, 'single-reply')}
+                    className="inline-flex items-center gap-1 rounded bg-white border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-900 hover:bg-emerald-100"
+                  >
+                    {copiedKey === 'single-reply' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                    <span>{copiedKey === 'single-reply' ? tr(lang, 'Kopyalandı', 'Copied') : tr(lang, 'Yanıtı Kopyala', 'Copy Reply')}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
             <details
               open={!faqResult}
               className="rounded-xl border border-zinc-200 bg-white p-3 space-y-2"
@@ -2452,6 +2755,56 @@ export function App() {
                 ))}
               </div>
             )}
+
+            {/* v1.7 Visual Gallery Compare & Shot-List Checklist */}
+            {(compareA || compareB) && (() => {
+              const target = compareA || compareB!;
+              const checklist = buildImageShotChecklist(
+                compareA?.imageCount ?? 0,
+                compareB ? compareB.imageCount : null,
+                target.sector as any,
+                lang,
+              );
+              return (
+                <div className="rounded-xl border border-sky-200 bg-white p-3.5 space-y-2.5">
+                  <div className="text-xs font-bold text-sky-950">
+                    {tr(lang, 'Görsel Kıyası & Eksik Çekim Listesi', 'Gallery Compare & Shot List')}
+                  </div>
+                  {(compareA?.imageUrls?.length || compareB?.imageUrls?.length) ? (
+                    <div className="space-y-2">
+                      {compareA?.imageUrls?.length ? (
+                        <div>
+                          <div className="text-[9.5px] font-bold text-emerald-800 mb-1">A ({compareA.imageCount})</div>
+                          <div className="flex gap-1 overflow-x-auto">
+                            {compareA.imageUrls.map((u, idx) => (
+                              <img key={idx} src={u} alt="" className="h-10 w-10 rounded object-cover border border-emerald-200 shrink-0" />
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+                      {compareB?.imageUrls?.length ? (
+                        <div>
+                          <div className="text-[9.5px] font-bold text-sky-800 mb-1">B ({compareB.imageCount})</div>
+                          <div className="flex gap-1 overflow-x-auto">
+                            {compareB.imageUrls.map((u, idx) => (
+                              <img key={idx} src={u} alt="" className="h-10 w-10 rounded object-cover border border-sky-200 shrink-0" />
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  <p className="text-[10.5px] text-zinc-700 leading-snug">{checklist.gapNote}</p>
+                  <ul className="space-y-1 text-[10px] text-sky-950">
+                    {checklist.shotIdeas.map((idea, idx) => (
+                      <li key={idx} className="rounded bg-sky-50 border border-sky-100 px-2 py-1">
+                        • {idea}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })()}
 
             {/* v1.6 Competitor Watchlist */}
             <div className="rounded-xl border border-zinc-200 bg-white p-3.5 space-y-2.5">
@@ -3074,6 +3427,66 @@ export function App() {
                     <Download className="h-3 w-3" />
                     Excel
                   </button>
+                )}
+              </div>
+            )}
+
+            {/* v1.7 Search Page Opportunity & Top Keywords Analyzer */}
+            {searchOpp && searchOpp.totalListings >= 2 && (
+              <div className="rounded-xl border border-emerald-200 bg-white p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#0B3B36]">
+                    {tr(lang, 'Arama Fırsat & Kelime Analizi', 'Search Opportunity & Keywords')}
+                  </span>
+                  <span className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-bold ${
+                    searchOpp.opportunityScore >= 65
+                      ? 'bg-emerald-100 text-emerald-900'
+                      : 'bg-amber-100 text-amber-900'
+                  }`}>
+                    {tr(lang, 'Fırsat', 'Score')}: {searchOpp.opportunityScore}/100
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5 text-center text-[10px]">
+                  <div className="rounded-lg bg-zinc-50 border border-zinc-200 py-1.5 px-1">
+                    <div className="text-zinc-500">{tr(lang, 'Medyan Fiyat', 'Median')}</div>
+                    <div className="font-mono font-extrabold text-zinc-900">
+                      {searchOpp.medianPrice !== null
+                        ? `${searchOpp.medianPrice.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ${formatCurrencyLabel(storeCurrency)}`
+                        : '—'}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-zinc-50 border border-zinc-200 py-1.5 px-1">
+                    <div className="text-zinc-500">{tr(lang, 'Ort. Puan', 'Avg Rating')}</div>
+                    <div className="font-mono font-extrabold text-amber-700">
+                      {searchOpp.avgRating !== null ? `★ ${searchOpp.avgRating}` : '—'}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-rose-50 border border-rose-200 py-1.5 px-1">
+                    <div className="text-rose-700">{tr(lang, '< 4.2★ Rakip', 'Weak (<4.2★)')}</div>
+                    <div className="font-mono font-extrabold text-rose-900">{searchOpp.lowRatingCount}</div>
+                  </div>
+                </div>
+                <p className="text-[10.5px] text-zinc-700 leading-snug">
+                  {lang === 'en' ? searchOpp.gapSummaryEn : searchOpp.gapSummaryTr}
+                </p>
+                {searchOpp.topKeywords.length > 0 && (
+                  <div className="space-y-1">
+                    <div className="text-[10px] font-bold text-zinc-500 uppercase">
+                      {tr(lang, 'En Çok Kullanılan Kelimeler', 'Top Repeating Keywords')}
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {searchOpp.topKeywords.map((kw) => (
+                        <button
+                          key={kw.word}
+                          type="button"
+                          onClick={() => copyWithFeedback(kw.word, `kw-${kw.word}`)}
+                          className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-950 hover:bg-emerald-100"
+                        >
+                          {kw.word} <span className="font-mono opacity-60">×{kw.count}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 )}
               </div>
             )}
@@ -4241,6 +4654,85 @@ export function App() {
                         ))}
                       </div>
                     </div>
+
+                    {/* v1.7 Cross-Border AI Translator (TR -> Etsy / Amazon EN) */}
+                    {extracted.marketplace !== 'ETSY' && (
+                      <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-indigo-950">
+                            {tr(lang, 'E-İhracat Çevirici (TR → EN Etsy & Amazon)', 'Export AI Translator (EN Etsy & Amazon)')}
+                          </span>
+                          <span className="rounded bg-indigo-100 px-1.5 py-0.5 font-mono text-[9px] font-bold text-indigo-900">
+                            BYOK AI
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleRunExportTranslate()}
+                          disabled={exportAiLoading}
+                          className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#0B3B36] py-2 text-[11px] font-bold text-white hover:bg-[#082c28] disabled:opacity-60"
+                        >
+                          <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                          <span>
+                            {exportAiLoading
+                              ? tr(lang, 'İngilizce Taslak Hazırlanıyor...', 'Translating to English...')
+                              : tr(lang, 'İngilizce Etsy/Amazon Taslağı Üret', 'Generate English Export Kit')}
+                          </span>
+                        </button>
+                        {exportResult && (
+                          <div className="space-y-2 rounded-lg bg-white border border-indigo-200 p-2.5 text-[10.5px]">
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-indigo-950">Etsy Title</span>
+                              <button
+                                type="button"
+                                onClick={() => copyWithFeedback(exportResult.etsyTitle, 'exp-title')}
+                                className="text-[10px] font-bold text-[#0B3B36] hover:underline"
+                              >
+                                {copiedKey === 'exp-title' ? tr(lang, 'Kopyalandı', 'Copied') : tr(lang, 'Kopyala', 'Copy')}
+                              </button>
+                            </div>
+                            <p className="font-semibold text-zinc-900">{exportResult.etsyTitle}</p>
+                            {exportResult.etsyTags.length > 0 && (
+                              <div>
+                                <div className="flex items-center justify-between mb-1">
+                                  <span className="font-bold text-zinc-700">Etsy Tags ({exportResult.etsyTags.length}/13)</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => copyWithFeedback(exportResult.etsyTags.join(', '), 'exp-tags')}
+                                    className="text-[10px] font-bold text-[#0B3B36] hover:underline"
+                                  >
+                                    {copiedKey === 'exp-tags' ? tr(lang, 'Kopyalandı', 'Copied') : tr(lang, 'Tümünü', 'Copy All')}
+                                  </button>
+                                </div>
+                                <p className="font-mono text-[9.5px] text-zinc-600">{exportResult.etsyTags.join(', ')}</p>
+                              </div>
+                            )}
+                            {exportResult.amazonBullets.length > 0 && (
+                              <div>
+                                <div className="flex items-center justify-between mb-1">
+                                  <span className="font-bold text-zinc-700">Amazon 5 Bullets</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => copyWithFeedback(exportResult.amazonBullets.join('\n'), 'exp-amz')}
+                                    className="text-[10px] font-bold text-[#0B3B36] hover:underline"
+                                  >
+                                    {copiedKey === 'exp-amz' ? tr(lang, 'Kopyalandı', 'Copied') : tr(lang, 'Kopyala', 'Copy')}
+                                  </button>
+                                </div>
+                                <ul className="space-y-1 text-[9.5px] text-zinc-700">
+                                  {exportResult.amazonBullets.map((b, i) => <li key={i}>• {b}</li>)}
+                                </ul>
+                              </div>
+                            )}
+                            {exportResult.amazonBackendTerms && (
+                              <div className="rounded bg-zinc-50 border border-zinc-200 p-1.5 font-mono text-[9px] text-zinc-600">
+                                <strong>Backend:</strong> {exportResult.amazonBackendTerms}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {/* Platform-aware Etsy 13 Tags & Amazon 5 Bullets (expanded only on matching marketplace) */}
                     {(() => {

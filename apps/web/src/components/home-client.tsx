@@ -29,6 +29,9 @@ import {
   type WebLang,
 } from '@/components/landing-interactive';
 
+const CHROME_STORE_URL =
+  'https://chromewebstore.google.com/detail/koafmpccjjlhhjekbifoagpjhggkognf';
+
 const PLATFORMS = [
   { name: 'Trendyol', tr: 'Pazaryeri + Mağaza', en: 'Marketplace + Store', tone: 'bg-orange-50 border-orange-200 text-orange-900' },
   { name: 'Hepsiburada', tr: 'Pazaryeri + Mağaza', en: 'Marketplace + Store', tone: 'bg-amber-50 border-amber-200 text-amber-900' },
@@ -205,7 +208,7 @@ export function HomeClient() {
                 ShopLens
               </span>
               <span className="hidden sm:inline-flex rounded bg-emerald-100 px-1.5 py-0.5 font-mono text-[9px] font-bold text-emerald-900">
-                v1.6
+                v1.7
               </span>
             </div>
           </a>
@@ -306,11 +309,13 @@ export function HomeClient() {
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <a
-                href="#nasil-kurulur"
+                href={CHROME_STORE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="inline-flex items-center gap-2 rounded-xl bg-[#0B3B36] px-6 py-3.5 text-sm font-bold text-white shadow-sm hover:bg-[#082c28] transition-colors"
               >
                 <Chrome className="h-4 w-4" />
-                <span>{isEn ? 'Install Free & Try Now' : 'Ücretsiz Kur & Hemen Dene'}</span>
+                <span>{isEn ? 'Add to Chrome — Free' : "Chrome'a Ekle — Ücretsiz"}</span>
                 <ArrowRight className="h-4 w-4" />
               </a>
               <a
@@ -483,7 +488,7 @@ export function HomeClient() {
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
             <div>
               <p className="font-mono text-xs uppercase tracking-widest text-emerald-800 font-semibold">
-                {isEn ? 'NEW IN v1.6' : 'v1.6 İLE YENİ EKLENDİ'}
+                {isEn ? 'NEW IN v1.7' : 'v1.6 & v1.7 ÖZELLİKLERİ'}
               </p>
               <h2 className="mt-1 text-2xl sm:text-3xl font-extrabold tracking-tight text-[#111318]">
                 {isEn
@@ -492,7 +497,7 @@ export function HomeClient() {
               </h2>
             </div>
             <span className="rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 font-mono text-[11px] font-bold text-emerald-900">
-              {isEn ? 'TR + EN • 72/72 Verified' : 'TR + EN • 72/72 Doğrulandı'}
+              {isEn ? 'Live on Chrome Web Store • 76/76 Verified' : "Chrome Web Store'da Yayında • 76/76 Doğrulandı"}
             </span>
           </div>
 
@@ -780,8 +785,8 @@ export function HomeClient() {
               ? [
                   {
                     step: '01',
-                    title: 'Install in Chrome',
-                    desc: 'Add the extension package via chrome://extensions (Developer Mode) or the Chrome Web Store once listed.',
+                    title: 'Add from Chrome Web Store',
+                    desc: 'Install in one click directly from the official Chrome Web Store listing — no zip or developer mode needed.',
                   },
                   {
                     step: '02',
@@ -797,8 +802,8 @@ export function HomeClient() {
               : [
                   {
                     step: '01',
-                    title: "Chrome'a Yükle",
-                    desc: 'Eklenti paketini chrome://extensions üzerinden Geliştirici Modu ile veya Chrome Web Store paketinden ekleyin.',
+                    title: "Chrome Web Store'dan Ekle",
+                    desc: 'Resmi Chrome Web Store sayfasından tek tıkla kurun — ZIP veya Geliştirici Modu gerekmez.',
                   },
                   {
                     step: '02',

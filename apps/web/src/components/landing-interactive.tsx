@@ -91,7 +91,7 @@ export function ShopLensSidePanelPreview({ lang = 'tr' }: { lang?: WebLang }) {
             </div>
             <span className="text-sm font-bold tracking-tight">ShopLens</span>
             <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9px] text-emerald-200">
-              v1.6
+              v1.7
             </span>
             <span className="rounded bg-emerald-300 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#0B3B36]">
               {isEn ? 'EN' : 'TR'}
@@ -740,9 +740,9 @@ function getPricingPlans(lang: WebLang) {
             'Etsy 13 etiket, Amazon 5 bullet & A6 bakım kartı',
             'Son 20 yerel denetim geçmişi',
           ],
-      cta: isEn ? 'Free Setup Guide' : 'Ücretsiz Kurulum Rehberi',
-      href: '#nasil-kurulur',
-      external: false,
+      cta: isEn ? 'Add to Chrome Free' : "Chrome'a Ücretsiz Ekle",
+      href: 'https://chromewebstore.google.com/detail/koafmpccjjlhhjekbifoagpjhggkognf',
+      external: true,
       shopierNote: null as string | null,
     },
     {
