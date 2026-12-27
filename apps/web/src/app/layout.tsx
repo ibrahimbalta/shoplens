@@ -2,9 +2,9 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'ShopLens v1.6 — E-Commerce Quality, SEO & Profit Chrome Extension',
+  title: 'ShopLens v1.8 — E-Ticaret Kalite, SEO, ROAS & Kâr Chrome Eklentisi',
   description:
-    'Trendyol, Hepsiburada, N11, Amazon (TR & Global), Etsy, Shopify, WooCommerce ve özel e-ticaret sitelerinde tek tıkla Check-Up, SEO skor simülatörü, desi & net kâr, rakip fiyat takibi ve A6 bakım kartı.',
+    'Trendyol, Hepsiburada, N11, Amazon (TR & Global), Etsy, Shopify ve özel e-ticaret sitelerinde Check-Up, SEO simülatörü, Başabaş ROAS/ACOS, barem kıyası, Etsy IP & mevzuat ön kontrolü, arama fırsat analizi ve nakit akışı.',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

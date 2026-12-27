@@ -754,7 +754,7 @@ function getPricingPlans(lang: WebLang) {
       badge: isEn ? 'Most Popular' : 'En Çok Tercih Edilen',
       subtitle: isEn
         ? 'Full toolkit for solo sellers across TR & global marketplaces + BYOK AI.'
-        : 'Tek satıcı ve mağaza sahipleri için tüm v1.6 modülleri + BYOK AI desteği.',
+        : 'Tek satıcı ve mağaza sahipleri için tüm v1.8 modülleri + BYOK AI desteği.',
       limits: isEn
         ? '1 computer · Lifetime v1.x updates'
         : '1 bilgisayar · Ömür boyu v1.x güncellemeleri',
@@ -798,7 +798,7 @@ function getPricingPlans(lang: WebLang) {
         : '5 bilgisayar · Öncelikli kurulum desteği',
       features: isEn
         ? [
-            'All ShopLens Pro v1.6 features + BYOK AI included',
+            'All ShopLens Pro v1.8 features + BYOK AI included',
             'Sequential Batch URL Audit (up to 20 URLs + single CSV export)',
             'Use independently on 5 separate computers',
             'White-label branded PDF client reports',
@@ -806,7 +806,7 @@ function getPricingPlans(lang: WebLang) {
             'Priority support for onboarding & updates',
           ]
         : [
-            'ShopLens Pro’daki tüm v1.6 modülleri ve BYOK AI özellikleri',
+            'ShopLens Pro’daki tüm v1.8 modülleri ve BYOK AI özellikleri',
             'URL Listesi Toplu Denetim (20 linke kadar sıralı tarama + CSV)',
             '5 ayrı bilgisayarda bağımsız lisans kullanımı',
             'Markalı (White-Label) PDF müşteri raporu çıktısı',

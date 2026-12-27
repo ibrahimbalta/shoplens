@@ -129,38 +129,38 @@ export function HomeClient() {
   const v16Highlights = [
     {
       icon: Package,
-      title: isEn ? 'Desi & Shipping Estimator' : 'Desi & Kargo Hesabı',
+      title: isEn ? 'Desi, Barem & Campaign Sim' : 'Desi, Barem & Kampanya Sim.',
       desc: isEn
-        ? 'L×W×H cm, kg & 5 carrier profiles (incl. export ÷5000). One click applies costs to Profit.'
-        : 'En×Boy×Yükseklik, kg ve 5 kargo profili (yurtdışı ÷5000 dahil). Tek tıkla Kâr sekmesine aktarır.',
+        ? '5 carrier desi presets, 2-price shipping tier compare, -5% to -30% discount profit test & saved cost profiles.'
+        : '5 kargo desi profili, 2 fiyat barem kıyası, -%5…-%30 kampanya testi ve kayıtlı maliyet profilleri.',
     },
     {
-      icon: BookmarkCheck,
-      title: isEn ? 'Competitor Watchlist' : 'Rakip Fiyat Takibi',
+      icon: Zap,
+      title: isEn ? 'Break-Even ROAS / ACOS & CPC' : 'Başabaş ROAS / ACOS & CPC',
       desc: isEn
-        ? 'Save up to 50 competitor products locally and spot price changes (+ / - %) on every revisit.'
-        : '50 rakip ürünü cihazınızda takip edin; tekrar açtığınızda fiyat değişimini (+ / - %) otomatik görün.',
-    },
-    {
-      icon: FileText,
-      title: isEn ? 'A6 Anti-Return Care Card' : 'Kutu İçi A6 Bakım Kartı',
-      desc: isEn
-        ? 'Category-specific care tips + “message us before returning” card ready to print as A6 PDF.'
-        : 'Kategoriye özel bakım & “iade açmadan yazın” notu. Tek tıkla A6 PDF olarak yazdırın.',
-    },
-    {
-      icon: ListChecks,
-      title: isEn ? '20-URL Batch Audit (Team)' : '20 Link Toplu Denetim (Ekip)',
-      desc: isEn
-        ? 'Sequential background audits for agencies — progress bar, Stop control, Etsy Safe Mode & CSV export.'
-        : 'Ajanslar için 20 ürün linkini arka planda (Etsy Güvenli Mod ile) sırayla tarayıp tek CSV raporunda toplar.',
+        ? 'Know the exact ROAS floor and max CPC before spending on ads — plus Price War alert below break-even.'
+        : 'Reklam açmadan zarar sınırınızı görün; rakip başabaşınızın altındaysa Fiyat Savaşı uyarısı alın.',
     },
     {
       icon: ShieldAlert,
-      title: isEn ? 'Etsy IP & Trademark Pre-Check' : 'Etsy Telif (IP) & Güvenli Mod',
+      title: isEn ? 'Etsy IP & Health Claim Guard' : 'Etsy Telif & Mevzuat Kontrolü',
       desc: isEn
-        ? 'Read-only pre-check flags risky trademarks & “inspired by / dupe” terms, mobile 40-char hook, and 160-char snippet.'
-        : 'Riskli marka adlarını ve “inspired by / dupe” ifadelerini önceden uyarır; ilk 40/160 krk Etsy SEO önizlemesi sunar.',
+        ? 'Flags risky trademarks, “inspired by / dupe” terms, and restricted medical/absolute claims (TR & EN).'
+        : 'Riskli marka adları, “inspired by / dupe” ve yasaklı sağlık/kesin sonuç vaatlerini önceden uyarır.',
+    },
+    {
+      icon: BookmarkCheck,
+      title: isEn ? 'Search Gaps & Watchlist' : 'Fırsat Kelime & Watchlist',
+      desc: isEn
+        ? 'Median price, top repeating keywords & weak-rival score on search pages, plus 50-item rival price tracking.'
+        : 'Arama sayfasında medyan fiyat, en çok geçen kelimeler ve fırsat skoru + 50 rakip fiyat takibi.',
+    },
+    {
+      icon: FileText,
+      title: isEn ? 'Cashflow, Stock & Pareto %' : 'Nakit Akışı, Stok & Pareto %',
+      desc: isEn
+        ? 'Locked payout capital, stockout reorder days, complaint Pareto %, instant buyer replies & A6 care cards.'
+        : 'Vadedeki sermaye, stok tükenme günü, şikâyet Pareto %, hazır müşteri yanıtı ve A6 bakım kartı.',
     },
   ];
 
@@ -292,17 +292,19 @@ export function HomeClient() {
             <p className="text-base text-zinc-700 leading-relaxed max-w-xl">
               {isEn ? (
                 <>
-                  <strong>ShopLens v1.6</strong> opens in your Chrome side panel on Trendyol,
+                  <strong>ShopLens v1.8</strong> opens in your Chrome side panel on Trendyol,
                   Hepsiburada, N11, Amazon (TR &amp; Global), Etsy, Shopify, WooCommerce, and custom
-                  stores. Fix return risks, simulate SEO scores, track competitor prices, print A6
-                  care cards, and calculate real net profit with desi shipping.
+                  stores. Catch return &amp; health-claim risks, simulate SEO &amp; campaign
+                  discounts, compute Break-Even ROAS/ACOS, track rival prices, and plan stock &amp;
+                  cashflow in seconds.
                 </>
               ) : (
                 <>
-                  <strong>ShopLens v1.6</strong>; Trendyol, Hepsiburada, N11, Amazon (TR &amp;
+                  <strong>ShopLens v1.8</strong>; Trendyol, Hepsiburada, N11, Amazon (TR &amp;
                   Global), Etsy ve ikas, Ticimax, Shopify gibi tüm mağazalarda Chrome yan panelinizde
-                  açılır. İade risklerini düzeltir, SEO puanını simüle eder, rakip fiyatlarını takip
-                  eder, A6 bakım kartı basar ve desi dahil net kârınızı saniyeler içinde hesaplar.
+                  açılır. İade ve mevzuat risklerini yakalar, SEO &amp; kampanya simülasyonu yapar,
+                  Başabaş ROAS/ACOS, desi, barem kıyası, nakit akışı ve stok tükenme gününü
+                  saniyeler içinde hesaplar.
                 </>
               )}
             </p>
@@ -415,7 +417,7 @@ export function HomeClient() {
             <div className="lg:col-span-7 space-y-3">
               <div className="inline-flex items-center gap-1.5 rounded-md bg-emerald-400/15 border border-emerald-400/30 px-2.5 py-1 font-mono text-[11px] text-emerald-200">
                 <Layers className="h-3.5 w-3.5" />
-                <span>{isEn ? 'SHOPLENS v1.6 MODULES' : 'SHOPLENS v1.6 MODÜLLERİ'}</span>
+                <span>{isEn ? 'SHOPLENS v1.8 MODULES' : 'SHOPLENS v1.8 MODÜLLERİ'}</span>
               </div>
               <h2 className="text-3xl sm:text-4xl font-extrabold tracking-[-0.025em] leading-tight">
                 {isEn
@@ -482,13 +484,13 @@ export function HomeClient() {
         </div>
       </section>
 
-      {/* NEW in v1.6 Highlight Grid */}
+      {/* NEW in v1.8 Highlight Grid */}
       <section id="yenilikler" className="py-16 bg-white border-b border-zinc-200/80">
         <div className="max-w-6xl mx-auto px-6 space-y-8">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
             <div>
               <p className="font-mono text-xs uppercase tracking-widest text-emerald-800 font-semibold">
-                {isEn ? 'NEW IN v1.8' : 'v1.6 – v1.8 ÖZELLİKLERİ'}
+                {isEn ? 'NEW IN v1.7 & v1.8' : 'v1.7 & v1.8 İLE EKLENENLER'}
               </p>
               <h2 className="mt-1 text-2xl sm:text-3xl font-extrabold tracking-tight text-[#111318]">
                 {isEn
@@ -848,8 +850,8 @@ export function HomeClient() {
             </div>
             <span className="text-xs text-zinc-500">
               {isEn
-                ? 'v1.6: Desi • Watchlist • Score Simulator • A6 Card • Batch URL Audit'
-                : 'v1.6: Desi/Kargo • Watchlist • Skor Simülatörü • Kutu İçi A6 Kart • Toplu URL Denetim'}
+                ? 'v1.8: ROAS/ACOS • Shipping Tiers • Price War • Compliance • Opportunity Scan • Cashflow & Stock'
+                : 'v1.8: ROAS/ACOS • Barem • Fiyat Savaşı • Mevzuat • Fırsat Kelime • Nakit Akışı & Stok'}
             </span>
           </div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
